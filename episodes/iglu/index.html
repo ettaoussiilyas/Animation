@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Iglu — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0c1724; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem } from '/factory/render/threejs/kit/environments/index.js';
+import { findOverlaps } from '/factory/render/threejs/kit/physics/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+async function loadSnowPBR(loader) {
+  const load = (suffix, srgb, rx = 4, ry = 4) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/snow_02/snow_02_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true, 5, 5),
+    load('nor_gl', false, 5, 5),
+    load('rough', false, 5, 5),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+/** Canvas-printed physical 3D -20°C thermometer face attached to snow stake (Zero HUD overlay) */
+function makeThermometerFaceTexture() {
+  const c = document.createElement('canvas');
+  c.width = 160; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 0, 160, 512);
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 150, 502);
+  ctx.fillStyle = '#0369a1';
+  ctx.font = 'bold 42px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('-20°C', 80, 68);
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(66, 275, 28, 195);
+  ctx.fillStyle = '#334155';
+  for (let y = 105; y <= 460; y += 36) {
+    ctx.fillRect(22, y, 28, 6);
+    ctx.fillRect(110, y, 28, 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Glowing 3D airflow/compression vector arrow (+Y default shaft) */
+function createForceArrow(colorHex, length = 0.50, radius = 0.022) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 2.3,
+    roughness: 0.28,
+    metalness: 0.08,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length * 0.70, 10), mat);
+  shaft.position.y = length * 0.35;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(radius * 2.5, length * 0.30, 12), mat);
+  tip.position.y = length * 0.85;
+  g.add(shaft, tip);
+  return g;
+}
+
+createScene({
+  name: 'iglu',
+  light: createCinematicOutdoorLighting,
+  // Pure open sky HDRI with ZERO trees so "weit und breit kein einziger Baum" is 100% honest!
+  hdri: '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
+  envIntensity: 0.42,
+  hdriBackground: true,
+  exposure: 0.90,
+  postprocessing: { bloom: { threshold: 1.65, strength: 0.14, radius: 0.35 } },
+  async build({ scene, parts, sequence }) {
+    const texLoader = new THREE.TextureLoader();
+
+    const [
+      snowPBR,
+      cadRes,
+      hikerRes,
+      shovelRes,
+      lanternRes,
+      bagRes,
+    ] = await Promise.all([
+      loadSnowPBR(texLoader),
+      loadModel('./models/iglu_parts.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/man-shoveling-snow/man-shoveling-snow.glb', { targetHeight: 1.25, groundY: 0 }),
+      loadModel('/assets/models/snow-shovel/snow-shovel.glb', { targetHeight: 0.95, groundY: 0 }),
+      loadModel('/assets/models/metal-camping-lantern/metal-camping-lantern.glb', { targetHeight: 0.34, groundY: 0 }),
+      loadModel('/assets/models/rolled-sleeping-bag/rolled-sleeping-bag.glb', { targetWidth: 0.78, groundY: 0 }),
+    ]);
+
+    const getCAD = (name) => {
+      const m = cadRes.group.getObjectByName(name);
+      return m ? m.clone() : new THREE.Group();
+    };
+
+    const snowMat = new THREE.MeshStandardMaterial({
+      color: 0xe2efff,
+      map: snowPBR.map,
+      normalMap: snowPBR.normalMap,
+      roughnessMap: snowPBR.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.02,
+    });
+    const packedSnowMat = new THREE.MeshStandardMaterial({
+      color: 0xd0e4fb,
+      map: snowPBR.map,
+      normalMap: snowPBR.normalMap,
+      roughnessMap: snowPBR.roughnessMap,
+      roughness: 0.66,
+      metalness: 0.04,
+    });
+    const cutFaceMat = new THREE.MeshStandardMaterial({
+      color: 0xc2dcfc,
+      map: snowPBR.map,
+      normalMap: snowPBR.normalMap,
+      roughness: 0.74,
+      metalness: 0.03,
+    });
+    const subsoilMat = new THREE.MeshStandardMaterial({
+      color: 0x263344,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+
+    // 1A. Continuous Flat Barren Snow Tundra (Stages 0-2, hides cleanly once Stage 3 cutaway opens!)
+    const tundraFlatGround = new THREE.Mesh(new THREE.BoxGeometry(36, 0.20, 36), snowMat);
+    tundraFlatGround.position.set(0, -0.10, 0);
+    tundraFlatGround.receiveShadow = true;
+
+    // Distant barren white snow drifts around horizon (zero trees!)
+    for (const [dx, dz, sx, sy, sz] of [
+      [-6.5, -9.0, 5.5, 0.75, 2.8],
+      [6.2, -10.5, 6.2, 0.95, 3.0],
+      [0.0, -14.0, 11.0, 1.35, 3.6],
+      [-12.0, -6.0, 5.0, 0.85, 4.0],
+      [12.0, -6.0, 5.0, 0.85, 4.0],
+    ]) {
+      const drift = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), snowMat);
+      drift.scale.set(sx, sy, sz);
+      drift.position.set(dx, -0.18, dz);
+      drift.receiveShadow = true;
+      scene.add(drift);
+    }
+
+    // 1B. Stage 3+ Excavated Cutaway Cross-Section Ground (Grube + Schlafpodest, visible t >= 33.8s!)
+    const cutawayGroundGroup = new THREE.Group();
+    const groundBackSnow = getCAD('ground_back_snow');
+    groundBackSnow.material = cutFaceMat;
+    groundBackSnow.receiveShadow = true;
+    groundBackSnow.castShadow = true;
+
+    const groundBackSubsoil = getCAD('ground_back_subsoil');
+    groundBackSubsoil.material = subsoilMat;
+    groundBackSubsoil.receiveShadow = true;
+
+    const backDeepTundra = new THREE.Mesh(new THREE.BoxGeometry(36, 0.20, 14), snowMat);
+    backDeepTundra.position.set(0, -0.10, -9.85);
+    backDeepTundra.receiveShadow = true;
+
+    const sideTundraL = new THREE.Mesh(new THREE.BoxGeometry(12, 0.20, 16), snowMat);
+    sideTundraL.position.set(-10.5, -0.10, -2.0);
+    sideTundraL.receiveShadow = true;
+    const sideTundraR = new THREE.Mesh(new THREE.BoxGeometry(12, 0.20, 16), snowMat);
+    sideTundraR.position.set(10.5, -0.10, -2.0);
+    sideTundraR.receiveShadow = true;
+
+    cutawayGroundGroup.add(groundBackSnow, groundBackSubsoil, backDeepTundra, sideTundraL, sideTundraR);
+    cutawayGroundGroup.visible = false;
+    scene.add(tundraFlatGround, cutawayGroundGroup);
+
+    // Physical 3D -20C Thermometer Stake planted prominently beside hiker in foreground-right tundra
+    const thermGroup = new THREE.Group();
+    const thermPost = getCAD('therm_post');
+    const thermBulb = getCAD('therm_bulb');
+    const thermFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.24, 0.70),
+      new THREE.MeshStandardMaterial({ map: makeThermometerFaceTexture(), roughness: 0.42, metalness: 0.05 })
+    );
+    thermFace.position.set(0, 0.56, 0.032);
+    thermGroup.add(thermPost, thermBulb, thermFace);
+    thermGroup.scale.setScalar(1.30);
+    thermGroup.position.set(0.55, -0.02, 1.15);
+    thermGroup.rotation.y = -0.22;
+    scene.add(thermGroup);
+
+    // Stranded Hiker (CC0 man-shoveling-snow) visible in center-left at opening hook (t=0..10s)!
+    const hiker = hikerRes.group.clone();
+    hiker.position.set(-0.65, 0, 0.55);
+    hiker.rotation.y = 0.62;
+    hiker.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    scene.add(hiker);
+
+    // 2. Stage 0 Naive Loose-Snow Shelter (firstTest: walls + flat roof -> cracks & collapses < 9.2s!)
+    const looseShelterGroup = new THREE.Group();
+    const wallProto = getCAD('loose_wall');
+    wallProto.material = snowMat;
+    const roofProto = getCAD('loose_roof_half');
+    roofProto.material = snowMat;
+
+    const wallBack = wallProto.clone(); wallBack.position.set(0, 0, -0.72);
+    const wallLeft = wallProto.clone(); wallLeft.rotation.y = Math.PI / 2; wallLeft.position.set(-0.72, 0, 0);
+    const wallRight = wallProto.clone(); wallRight.rotation.y = Math.PI / 2; wallRight.position.set(0.72, 0, 0);
+    const roofLeft = roofProto.clone(); roofLeft.position.set(-0.46, 0.96, 0);
+    const roofRight = roofProto.clone(); roofRight.position.set(0.46, 0.96, 0);
+
+    for (const m of [wallBack, wallLeft, wallRight, roofLeft, roofRight]) {
+      m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      looseShelterGroup.add(m);
+    }
+    looseShelterGroup.position.set(0.35, 0, -0.15);
+    scene.add(looseShelterGroup);
+
+    // 3. Step 1 (schneebloecke_spirale): Windschnee Quarry + Dense Interlocking Inward-Leaning Helical Dome!
+    const spiralRoot = new THREE.Group();
+    scene.add(spiralRoot);
+
+    const quarry = getCAD('wind_snow_quarry');
+    quarry.material = packedSnowMat;
+    quarry.position.set(2.40, 0, -0.45);
+    quarry.rotation.y = -0.35;
+    quarry.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    spiralRoot.add(quarry);
+
+    const shovel = shovelRes.group.clone();
+    shovel.position.set(1.78, 0, 0.18);
+    shovel.rotation.set(0.25, -0.45, -0.35);
+    shovel.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    spiralRoot.add(shovel);
+
+    const blockProto = getCAD('spiral_block');
+    blockProto.material = packedSnowMat;
+
+    // 2 spare cut Windschnee blocks beside quarry
+    for (const [sx, sy, sz, ry] of [[1.70, 0.125, -0.15, 0.15], [1.98, 0.125, -0.60, -0.22]]) {
+      const sp = blockProto.clone();
+      sp.position.set(sx, sy, sz);
+      sp.rotation.y = ry;
+      sp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      spiralRoot.add(sp);
+    }
+
+    // Build tight arc-length-spaced blocks along a continuous rising inward-leaning spiral (~78 blocks!)
+    const spiralBackGroup = new THREE.Group();
+    const spiralFrontGroup = new THREE.Group();
+    spiralRoot.add(spiralBackGroup, spiralFrontGroup);
+
+    const spiralBlocks = [];
+    const domeH = 1.62;
+    const baseR = 1.46;
+    const totalTurns = 5.4;
+    const maxTheta = totalTurns * Math.PI * 2;
+    let theta = 0.25;
+    const blockCoords = [];
+
+    while (theta < maxTheta) {
+      const u = theta / maxTheta; // 0 .. 1
+      const y = 0.12 + u * 1.32;
+      const ratio = Math.min(0.94, y / domeH);
+      const r = baseR * Math.sqrt(Math.max(0.05, 1 - ratio * ratio * 0.94));
+      blockCoords.push({ theta, u, y, ratio, r });
+      // Edge-to-edge packing along circumference (~0.48m step for 0.56m wide block -> clean overlap joints!)
+      const dTheta = 0.48 / Math.max(0.32, r);
+      theta += dTheta;
+    }
+
+    for (let i = 0; i < blockCoords.length; i++) {
+      const { theta: th, u, y, ratio, r } = blockCoords[i];
+      const bx = Math.cos(th) * r;
+      const bz = Math.sin(th) * r;
+
+      // Keep -X doorway arch open at base
+      if (bx < -0.98 && Math.abs(bz) < 0.56 && y < 0.42) continue;
+
+      const blk = blockProto.clone();
+      const tangentYaw = -th + Math.PI / 2;
+      const inwardTilt = ratio * 0.96; // leans smoothly inward to crown!
+      const helixRampTilt = 0.085;     // continuous spiral rise angle!
+
+      blk.position.set(bx, y, bz);
+      blk.rotation.order = 'YXZ';
+      blk.rotation.set(inwardTilt, tangentYaw, helixRampTilt);
+
+      const widthScale = THREE.MathUtils.lerp(1.04, 0.88, u);
+      blk.scale.set(widthScale, 1.0, 1.02);
+      blk.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+      const isFrontCut = bz > 0.05;
+      if (isFrontCut) spiralFrontGroup.add(blk);
+      else spiralBackGroup.add(blk);
+
+      spiralBlocks.push({ mesh: blk, order: i / blockCoords.length, targetY: y });
+    }
+    parts.schneebloecke_spirale = { node: spiralRoot, from: [0, 0.55, 0], turn: 0.0 };
+
+    // 4. Step 2 (schlussstein): Tapered Angled Keystone + Prominent Arch Compression Rib Arrows + Door Cold Wind
+    const schlussRoot = new THREE.Group();
+    scene.add(schlussRoot);
+
+    const keystone = getCAD('keystone_wedge');
+    keystone.material = new THREE.MeshStandardMaterial({
+      color: 0xbfe6ff,
+      map: snowPBR.map,
+      normalMap: snowPBR.normalMap,
+      roughness: 0.54,
+      metalness: 0.05,
+    });
+    keystone.position.set(0, 1.40, 0);
+    keystone.scale.setScalar(1.16);
+    keystone.rotation.z = 0.14;
+    keystone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    schlussRoot.add(keystone);
+
+    // 6 glowing amber compression arrows radiating from keystone ribs down outer dome
+    const compArrowsGroup = new THREE.Group();
+    const compArrows = [];
+    for (let k = 0; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2 + 0.35;
+      const arr = createForceArrow(0xf59e0b, 0.56, 0.025);
+      compArrowsGroup.add(arr);
+      compArrows.push({ mesh: arr, ang });
+    }
+    schlussRoot.add(compArrowsGroup);
+    parts.schlussstein = { node: schlussRoot, from: [0, 0.75, 0], turn: 0.0 };
+
+    // Cold ground-level blizzard blast arrows hitting doorway (t = 30.0..33.8s)
+    const doorWindGroup = new THREE.Group();
+    const doorWindArrows = [];
+    for (let w = 0; w < 3; w++) {
+      const wa = createForceArrow(0x38bdf8, 0.65, 0.024);
+      wa.rotation.z = -Math.PI / 2;
+      wa.position.set(-2.2 + w * 0.45, 0.14 + (w % 2) * 0.08, (w - 1) * 0.14);
+      doorWindGroup.add(wa);
+      doorWindArrows.push(wa);
+    }
+    doorWindGroup.visible = false;
+    scene.add(doorWindGroup);
+
+    // 5. Step 3 (kaeltefalle): Sunken Tunnel & Grube + Elevated Schlafpodest + Dual Blue/Orange Airflow!
+    const kaelteRoot = new THREE.Group();
+    scene.add(kaelteRoot);
+
+    const tunnelBack = getCAD('tunnel_vault_back');
+    tunnelBack.material = packedSnowMat;
+    tunnelBack.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    const tunnelFront = getCAD('tunnel_vault_front');
+    tunnelFront.material = packedSnowMat;
+    tunnelFront.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    kaelteRoot.add(tunnelBack, tunnelFront);
+
+    // Raised Schlafpodest Props (elevated on Podest Y = +0.36, clearly above tunnel ceiling Y = +0.30!)
+    const sleepingBag = bagRes.group.clone();
+    sleepingBag.position.set(0.42, 0.36, -0.45);
+    sleepingBag.rotation.y = 0.20;
+    sleepingBag.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+    const lantern = lanternRes.group.clone();
+    lantern.position.set(-0.20, 0.36, -0.32);
+    lantern.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        if ((o.material.name || '').toLowerCase().includes('glass') || (o.material.name || '').toLowerCase().includes('emit')) {
+          o.material = o.material.clone();
+          o.material.emissive = new THREE.Color(0xff9f43);
+          o.material.emissiveIntensity = 2.0;
+        }
+      }
+    });
+    const warmInteriorLight = new THREE.PointLight(0xff8c3a, 0.0, 4.5, 1.5);
+    warmInteriorLight.position.set(0.15, 0.78, -0.35);
+    kaelteRoot.add(sleepingBag, lantern, warmInteriorLight);
+
+    const coldMist = createParticleSystem(30, { color: 0x38bdf8, size: 0.14, opacity: 0.62, style: 'mist' });
+    const warmMist = createParticleSystem(28, { color: 0xff7b24, size: 0.14, opacity: 0.56, style: 'mist' });
+    kaelteRoot.add(coldMist.group, warmMist.group);
+
+    // 3D Curved Thermal Arrows: Blue sinking/pooling inside Grube, Orange rising onto Podest!
+    const thermalArrowsGroup = new THREE.Group();
+    const coldArrows = [];
+    const warmArrows = [];
+    for (let c = 0; c < 3; c++) {
+      const ca = createForceArrow(0x38bdf8, 0.44, 0.024);
+      ca.rotation.z = Math.PI * 0.85; // sweeping down into sunken Grube!
+      thermalArrowsGroup.add(ca);
+      coldArrows.push({ mesh: ca, idx: c });
+
+      const wa = createForceArrow(0xff6b1a, 0.44, 0.024);
+      wa.rotation.z = -0.18; // rising upward over Podest!
+      thermalArrowsGroup.add(wa);
+      warmArrows.push({ mesh: wa, idx: c });
+    }
+    kaelteRoot.add(thermalArrowsGroup);
+    parts.kaeltefalle = { node: kaelteRoot, from: [0, -0.65, 0], turn: 0.0 };
+
+    // 6. Step 4a (lueftung): Authentic Flush Punched Vent Hole ("Luftloch") + Rising Vapor Wisps!
+    const lueftungRoot = new THREE.Group();
+    scene.add(lueftungRoot);
+
+    const ventPos = new THREE.Vector3(0.54, 1.22, -0.34);
+    const ventNormal = ventPos.clone().normalize();
+    // Thin chamfered ice collar flush on outer snow wall surface (no floating gap!)
+    const ventRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.072, 0.018, 12, 24),
+      new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.44, metalness: 0.04 })
+    );
+    ventRim.position.copy(ventPos).addScaledVector(ventNormal, 0.055);
+    ventRim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ventNormal);
+
+    // Subtle shadowed recess disc flush inside outer snow block face
+    const ventHoleDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.066, 20),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.95, side: THREE.DoubleSide })
+    );
+    ventHoleDisc.position.copy(ventPos).addScaledVector(ventNormal, 0.050);
+    ventHoleDisc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ventNormal);
+
+    lueftungRoot.add(ventRim, ventHoleDisc);
+
+    const ventMist = createParticleSystem(24, { color: 0xdbeafe, size: 0.14, opacity: 0.80, style: 'mist' });
+    lueftungRoot.add(ventMist.group);
+    parts.lueftung = { node: lueftungRoot, from: [0, 0.18, 0], turn: 0.0 };
+
+    // 7. Step 4b (eisschicht): Thin Glossy Inner Ice Glaze Shell Hugging Inner Back Dome Wall!
+    const eisschichtRoot = new THREE.Group();
+    scene.add(eisschichtRoot);
+
+    const iceGeo = new THREE.SphereGeometry(1.16, 36, 20, Math.PI, Math.PI, 0, Math.PI * 0.48);
+    iceGeo.scale(1.0, 1.12, 1.0);
+    const iceMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbae6fd,
+      emissive: 0x60a5fa,
+      emissiveIntensity: 0.22,
+      roughness: 0.10,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      transparent: true,
+      opacity: 0.46,
+      side: THREE.DoubleSide,
+    });
+    const iceShell = new THREE.Mesh(iceGeo, iceMat);
+    iceShell.position.set(0, 0.04, 0.0);
+    eisschichtRoot.add(iceShell);
+    parts.eisschicht = { node: eisschichtRoot, from: [0, 0.0, -0.25], turn: 0.0 };
+
+    // 8. Exterior Blizzard Snow Particles
+    const blizzardMist = createParticleSystem(72, { color: 0xf8fafc, size: 0.075, opacity: 0.62, style: 'mist' });
+    scene.add(blizzardMist.group);
+
+    const overlaps = findOverlaps({ sleepingBag, lantern }, 0.02);
+    if (overlaps.length) console.warn('Prop overlaps:', JSON.stringify(overlaps));
+    else console.log('Overlap check clean: 0 prop collisions across iglu');
+
+    // Multi-Shot Camera Sequence calibrated cleanly to real 55.68s ElevenLabs voiceover!
+    const camMove = sequence([
+      // 0-5.8s Hook: Barren white tundra, howling blizzard, hiker & -20C thermometer stake centered!
+      { t: 0.0, hold: 5.5, pos: [-0.15, 1.35, 5.45], lookAt: [-0.10, 0.58, 0.25] },
+      // 6.0-11.8s Stage 0 Loose Snow Roof Crash (9.4..11.4s -> lands cleanly before 12.0s!)
+      { t: 6.0, hold: 5.6, pos: [0.55, 1.65, 3.85], lookAt: [0.25, 0.55, -0.15], shake: 0.032 },
+      // 12.2-15.4s Stage 1 Windschnee Quarry close-up (12.82 "HARTER WINDSCHNEE" - 15.96 "FESTE BLÖCKE")
+      { t: 12.2, hold: 3.1, pos: [2.45, 1.45, 3.45], lookAt: [1.80, 0.45, -0.25] },
+      // 15.8-22.2s Elevated 3/4 orbit showcasing dense continuous SPIRALE! (19.64 "SPIRALE")
+      { t: 15.8, hold: 6.2, pos: [2.05, 2.75, 4.45], lookAt: [0.0, 0.72, 0.0] },
+      // 22.8-30.2s Stage 2 Macro Apex on Schlussstein (24.86 "SCHLUSSSTEIN") + Compression Ribs ("DRUCK")
+      { t: 22.8, hold: 7.2, pos: [1.45, 2.85, 4.35], lookAt: [0.0, 0.92, 0.0] },
+      // 30.8-34.0s Doorway Cold Wind Failure Cue (31.63 "EINGANG FEGT EISKALTER WIND")
+      { t: 30.8, hold: 3.1, pos: [-2.65, 0.95, 3.10], lookAt: [-1.15, 0.25, 0.0], shake: 0.025 },
+      // 34.4-43.3s Stage 3 Kältefalle Cutaway (34.83 "EINGANG TIEFER" -> 39.34 "GRUBE" -> 42.70 "PODEST")
+      { t: 34.4, hold: 8.8, pos: [-0.45, 1.05, 6.25], lookAt: [-0.38, 0.12, 0.0] },
+      // 43.6-47.0s Stage 4a Luftloch Outer-Three-Quarter Macro (43.76 "KLEINES LUFTLOCH" + vapor wisps)
+      { t: 43.6, hold: 3.3, pos: [1.45, 1.65, 3.65], lookAt: [0.45, 1.42, -0.20] },
+      // 47.4-51.8s Stage 4b Eisschicht Interior Glaze Glow (49.80 "DÜNNEN EISSCHICHT")
+      { t: 47.4, hold: 4.2, pos: [-0.25, 1.05, 4.25], lookAt: [0.0, 0.55, -0.15] },
+      // 52.0-55.68s Finale Pullback (52.98 "GESCHAFFT" -> 54.4 return looping cleanly to opening)
+      { t: 52.0, hold: 2.2, pos: [-0.35, 1.35, 5.65], lookAt: [-0.20, 0.45, 0.0] },
+      { t: 54.2, hold: 1.5, pos: [-0.15, 1.35, 5.45], lookAt: [-0.10, 0.58, 0.25] },
+    ]);
+
+    return (time) => {
+      camMove(time);
+
+      // 1. Exterior Blizzard Snow Particles
+      const stormEnv = time < 34.0 ? 1.0 : 0.72;
+      blizzardMist.group.children.forEach((m, i) => {
+        const ph = (time * (0.95 + (i % 5) * 0.14) + i * 0.037) % 1;
+        m.visible = true;
+        const bx = THREE.MathUtils.lerp(-4.8, 4.8, ph);
+        const by = 0.12 + ((i * 0.43) % 2.35) + Math.sin(ph * Math.PI * 2 + i) * 0.12;
+        const bz = -2.0 + ((i * 0.89) % 4.6);
+        m.position.set(bx, by, bz);
+        m.scale.setScalar((0.06 + (i % 3) * 0.025) * stormEnv);
+        m.material.opacity = 0.55 * Math.sin(ph * Math.PI) * stormEnv;
+      });
+
+      // 2. Stage 0 Loose Snow Shelter Collapse (rises 6.2..8.4s, crashes 9.4..11.4s -> landed BEFORE 12.0s!)
+      const stage0Vis = time < 11.95;
+      looseShelterGroup.visible = stage0Vis;
+      thermGroup.visible = stage0Vis;
+      hiker.visible = time < 34.0;
+      if (stage0Vis) {
+        const buildT = smooth(time, 5.6, 8.2);
+        const crashT = smooth(time, 9.4, 11.3);
+        looseShelterGroup.scale.setScalar(0.01 + buildT * 0.99);
+        roofLeft.position.set(-0.46 + crashT * 0.18, 0.96 - crashT * 0.78, 0);
+        roofLeft.rotation.z = -crashT * 0.72;
+        roofRight.position.set(0.46 - crashT * 0.18, 0.96 - crashT * 0.78, 0);
+        roofRight.rotation.z = crashT * 0.72;
+        wallLeft.rotation.z = crashT * 0.26;
+        wallRight.rotation.z = -crashT * 0.26;
+        wallBack.rotation.x = -crashT * 0.18;
+      }
+
+      // 3. Tundra Flat Ground (Stages 0-2) vs Cutaway Ground (Stage 3+, t >= 34.2s!)
+      const isCutaway = time >= 34.2;
+      tundraFlatGround.visible = !isCutaway;
+      cutawayGroundGroup.visible = isCutaway;
+      tunnelFront.visible = !isCutaway;
+      spiralFrontGroup.visible = !isCutaway;
+
+      // Spiral Blocks sequential helical climb (14.4..21.2s)
+      for (const b of spiralBlocks) {
+        const bStart = 14.4 + b.order * 6.8;
+        const rise = smooth(time, bStart, bStart + 0.65);
+        b.mesh.visible = rise > 0.02;
+        b.mesh.position.y = b.targetY + (1 - rise) * 0.50;
+      }
+
+      // 4. Stage 2 Keystone drop (24.0..25.4s) & Compression Arrows (25.4..30.6s) + Door Cold Wind (30.8..34.1s)
+      const ksDrop = smooth(time, 24.0, 25.4);
+      keystone.position.y = 1.40 + (1 - ksDrop) * 0.60;
+      keystone.rotation.z = 0.14 * (1 - ksDrop * 0.55);
+
+      const showComp = time >= 25.4 && time <= 30.6;
+      compArrowsGroup.visible = showComp;
+      if (showComp) {
+        const cyc = (time * 0.9) % 1;
+        for (const ca of compArrows) {
+          const arcRatio = 0.12 + cyc * 0.55;
+          const rr = baseR * Math.sqrt(Math.max(0.08, 1 - arcRatio * arcRatio * 0.94));
+          const yy = 1.42 - arcRatio * 0.92;
+          ca.mesh.position.set(Math.cos(ca.ang) * (rr + 0.26), yy, Math.sin(ca.ang) * (rr + 0.26));
+          const dir = new THREE.Vector3(Math.cos(ca.ang) * 0.55, -0.84, Math.sin(ca.ang) * 0.55).normalize();
+          ca.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        }
+      }
+
+      const showDoorWind = time >= 30.8 && time <= 34.1;
+      doorWindGroup.visible = showDoorWind;
+      if (showDoorWind) {
+        const wCyc = (time * 1.8) % 1;
+        doorWindArrows.forEach((wa, idx) => {
+          wa.position.x = -2.35 + ((wCyc + idx * 0.33) % 1) * 1.55;
+        });
+      }
+
+      // 5. Stage 3 Kältefalle Dual Thermal Convection (t >= 37.0s)
+      const showTherm = time >= 37.0;
+      coldMist.group.visible = showTherm;
+      warmMist.group.visible = showTherm;
+      thermalArrowsGroup.visible = showTherm;
+      if (showTherm) {
+        coldMist.group.children.forEach((m, i) => {
+          const ph = (time * 0.75 + i * 0.045) % 1;
+          m.visible = true;
+          const cx = THREE.MathUtils.lerp(-1.90, -0.70, ph);
+          const cy = -0.02 - Math.sin(ph * Math.PI * 0.85) * 0.36 + Math.cos(i) * 0.04;
+          const cz = -0.18 + ((i % 5) - 2) * 0.08;
+          m.position.set(cx, cy, cz);
+          m.scale.setScalar(0.12);
+          m.material.opacity = 0.68 * Math.sin(ph * Math.PI);
+        });
+        coldArrows.forEach(({ mesh, idx }) => {
+          const ph = (time * 0.85 + idx * 0.33) % 1;
+          mesh.position.set(THREE.MathUtils.lerp(-1.55, -0.68, ph), 0.12 - ph * 0.36, 0.06 + idx * 0.05);
+        });
+
+        warmMist.group.children.forEach((m, i) => {
+          const ph = (time * 0.65 + i * 0.045) % 1;
+          m.visible = true;
+          const wx = 0.25 + Math.sin(ph * Math.PI * 2 + i) * 0.55;
+          const wy = THREE.MathUtils.lerp(0.45, 1.32, ph);
+          const wz = -0.35 + ((i % 5) - 2) * 0.10;
+          m.position.set(wx, wy, wz);
+          m.scale.setScalar(0.13);
+          m.material.opacity = 0.56 * Math.sin(ph * Math.PI);
+        });
+        warmArrows.forEach(({ mesh, idx }) => {
+          const ph = (time * 0.8 + idx * 0.33) % 1;
+          mesh.position.set(-0.15 + idx * 0.42, 0.44 + ph * 0.72, -0.15);
+        });
+      }
+
+      // 6. Stage 4a Luftloch Vapor Wisps (clear dedicated 3-second beat 44.0..47.0s+ before Eisschicht!)
+      const showVent = time >= 44.0;
+      ventMist.group.visible = showVent;
+      if (showVent) {
+        ventMist.group.children.forEach((m, i) => {
+          const ph = (time * 0.85 + i * 0.055) % 1;
+          m.visible = true;
+          const origin = ventPos.clone().addScaledVector(ventNormal, 0.07);
+          const vx = origin.x + ph * 0.28 + Math.sin(ph * 6 + i) * 0.04;
+          const vy = origin.y + ph * 0.48;
+          const vz = origin.z + Math.cos(ph * 5 + i) * 0.04;
+          m.position.set(vx, vy, vz);
+          m.scale.setScalar(0.10 + ph * 0.11);
+          m.material.opacity = 0.72 * Math.sin(ph * Math.PI);
+        });
+      }
+
+      // 7. Stage 4b Inner Ice Glaze ("Eisschicht") & Warm Interior Lantern Glow (48.0..55.68s)
+      const glaze = smooth(time, 48.0, 51.4);
+      iceShell.visible = glaze > 0.02;
+      iceMat.opacity = glaze * 0.40;
+      warmInteriorLight.intensity = time >= 35.0 ? (1.2 + glaze * 1.4) : 0.0;
+    };
+  },
+});
+</script>
+</body>
+</html>

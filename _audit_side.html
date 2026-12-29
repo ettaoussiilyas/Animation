@@ -1,0 +1,19 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#222} canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const ids=new URLSearchParams(location.search).get('ids').split(',');
+const w=900,h=430;const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(w,h*ids.length);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.1;document.body.appendChild(r.domElement);
+for(let i=0;i<ids.length;i++){
+ const id=ids[i];const sc=new THREE.Scene();sc.background=new THREE.Color(0xb8d4ee);
+ sc.add(new THREE.HemisphereLight(0xffffff,0x665544,1.2));const d=new THREE.DirectionalLight(0xfff2dd,2.0);d.position.set(3,6,4);sc.add(d);
+ const gltf=await new GLTFLoader().loadAsync(`/assets/models/${id}/${id}.glb`);sc.add(gltf.scene);
+ // arrow +Z red, +X blue
+ const ar=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(0,-0.98,0),0.8,0xff0000,0.15,0.1);sc.add(ar);
+ const ax=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(0,-0.98,0),0.5,0x0000ff,0.12,0.08);sc.add(ax);
+ const grid=new THREE.GridHelper(4,8,0x333333,0x888888);grid.position.y=-0.96;sc.add(grid);
+ const cam=new THREE.PerspectiveCamera(30,w/h,0.1,50);cam.position.set(5.5,0.2,0);cam.lookAt(0,0,0);
+ r.setScissorTest(true);r.setViewport(0,h*(ids.length-1-i),w,h);r.setScissor(0,h*(ids.length-1-i),w,h);r.render(sc,cam);
+}
+window.__done=true;
+</script></body></html>

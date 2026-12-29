@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Hängebrücke — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #081c2c; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createOceanCutaway, createParticleSystem } from '/factory/render/threejs/kit/environments/index.js';
+import { findOverlaps } from '/factory/render/threejs/kit/physics/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+function pulse(t, a, b) {
+  const m = (a + b) * 0.5;
+  return t < m ? smooth(t, a, m) : 1 - smooth(t, m, b);
+}
+
+async function loadPBR(loader, folder, base, rx = 3, ry = 3) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/${folder}/${base}_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+/** Build a glowing 3D force vector arrow (shaft + cone tip) aligned along +Y. */
+function createForceArrow(colorHex, length = 0.55) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 2.2,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, length * 0.72, 12), mat);
+  shaft.position.y = length * 0.36;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.062, length * 0.28, 12), mat);
+  tip.position.y = length * 0.86;
+  group.add(shaft, tip);
+  return group;
+}
+
+/** Build a smooth parabolic steel cable mesh between control points. */
+function buildCableMesh(points, radius, mat) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const geo = new THREE.TubeGeometry(curve, 36, radius, 8, false);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+createScene({
+  name: 'haengebruecke',
+  light: createCinematicOutdoorLighting,
+  hdri: '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
+  envIntensity: 0.42,
+  hdriBackground: true,
+  exposure: 0.94,
+  postprocessing: { bloom: { threshold: 1.65, strength: 0.14, radius: 0.35 } },
+  async build({ scene, parts, sequence }) {
+    const texLoader = new THREE.TextureLoader();
+
+    const [
+      cliffPBR,
+      grassPBR,
+      concretePBR,
+      asphaltPBR,
+      cadRes,
+      ferrariRes,
+      shipRes,
+      barrierRes,
+    ] = await Promise.all([
+      loadPBR(texLoader, 'coast_sand_rocks_02', 'coast_sand_rocks_02', 4, 3),
+      loadPBR(texLoader, 'forest_ground_04', 'forest_ground_04', 4, 4),
+      loadPBR(texLoader, 'brushed_concrete', 'brushed_concrete', 2, 2),
+      loadPBR(texLoader, 'asphalt_02', 'asphalt_02', 2, 2),
+      loadModel('./models/bridge_parts.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/ferrari_car/ferrari_car.glb', { targetWidth: 0.22, groundY: 0 }),
+      loadModel('/assets/models/cargo_ship/cargo_ship.glb', { targetHeight: 0.92, groundY: 0 }),
+      loadModel('/assets/models/concrete_road_barrier/concrete_road_barrier.glb', { targetHeight: 0.12, groundY: 0 }),
+    ]);
+
+    // Extract clean prototype meshes from Replicad CAD GLB
+    const getCADPart = (name) => {
+      const m = cadRes.group.getObjectByName(name);
+      return m ? m.clone() : new THREE.Group();
+    };
+
+    const deckSlabProto = getCADPart('deck_slab');
+    const deckAsphaltProto = getCADPart('deck_asphalt');
+    const trussProto = getCADPart('truss_bay');
+    const pylonProto = getCADPart('pylon_tower');
+    const anchorConcreteProto = getCADPart('anchor_concrete');
+    const anchorSteelProto = getCADPart('anchor_steel_beam');
+    const fairingProto = getCADPart('wind_fairings');
+
+    // Apply real PBR textures to Replicad CAD prototypes
+    deckSlabProto.material = new THREE.MeshStandardMaterial({
+      color: 0xd1d5db, map: concretePBR.map, normalMap: concretePBR.normalMap, roughnessMap: concretePBR.roughnessMap, roughness: 0.78, metalness: 0.06,
+    });
+    deckAsphaltProto.material = new THREE.MeshStandardMaterial({
+      color: 0x334155, map: asphaltPBR.map, normalMap: asphaltPBR.normalMap, roughness: 0.88, metalness: 0.04,
+    });
+    trussProto.material = new THREE.MeshStandardMaterial({
+      color: 0x475569, roughness: 0.42, metalness: 0.78,
+    });
+    pylonProto.material = new THREE.MeshStandardMaterial({
+      color: 0xdc2626, roughness: 0.34, metalness: 0.62,
+    });
+    anchorConcreteProto.material = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8, map: concretePBR.map, normalMap: concretePBR.normalMap, roughness: 0.88, metalness: 0.04,
+    });
+    fairingProto.material = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8, roughness: 0.46, metalness: 0.62,
+    });
+
+    // 1. Deep Ocean Cutaway (wide enough so no front box seam cuts across frame, low roughness glare)
+    const waterY = 1.50;
+    const deckY = 2.68; // 1.18m above water, plenty of air draft for cargo_ship!
+    const ocean = createOceanCutaway({
+      width: 26,
+      depth: 18,
+      waterDepth: waterY,
+      seabedHeight: 0.85,
+      waterColor: 0x055e7b,
+      seabedColor: 0xc8a97a,
+      fishCount: 10,
+    });
+    ocean.group.traverse((o) => {
+      if (o.isMesh && o.material && o.material.normalMap) {
+        o.material.metalness = 0.04;
+        o.material.roughness = 0.44;
+        o.material.envMapIntensity = 0.35;
+        o.material.opacity = 0.88;
+        o.material.normalMap.repeat.set(18, 14);
+      }
+    });
+    scene.add(ocean.group);
+
+    // 2. Left & Right Canyon Shoreline Cliffs (full ocean depth so no vertical cliff wall seam cuts water!)
+    const cliffMat = new THREE.MeshStandardMaterial({
+      color: 0x9a8f82, map: cliffPBR.map, normalMap: cliffPBR.normalMap, roughnessMap: cliffPBR.roughnessMap, roughness: 0.90,
+    });
+    const cliffTopMat = new THREE.MeshStandardMaterial({
+      color: 0x5c7548, map: grassPBR.map, normalMap: grassPBR.normalMap, roughness: 0.92,
+    });
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: 0x334155, map: asphaltPBR.map, normalMap: asphaltPBR.normalMap, roughness: 0.88,
+    });
+
+    for (const side of [-1, 1]) {
+      const cliff = new THREE.Mesh(new THREE.BoxGeometry(5.2, deckY, 18.0), cliffMat);
+      cliff.position.set(side * 5.30, deckY / 2, 0);
+      cliff.receiveShadow = true;
+      cliff.castShadow = true;
+      scene.add(cliff);
+
+      const grassTop = new THREE.Mesh(new THREE.BoxGeometry(5.22, 0.08, 18.02), cliffTopMat);
+      grassTop.position.set(side * 5.30, deckY - 0.04, 0);
+      grassTop.receiveShadow = true;
+      scene.add(grassTop);
+
+      // Shore approach asphalt road connecting seamlessly to bridge span at X = ±2.70
+      const approachRoad = new THREE.Mesh(new THREE.BoxGeometry(5.22, 0.03, 0.76), roadMat);
+      approachRoad.position.set(side * 5.30, deckY - 0.005, 0);
+      approachRoad.receiveShadow = true;
+      scene.add(approachRoad);
+
+      // Solid concrete shore pier foundation supporting Pylons cleanly from seabed up to Y = 1.35
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.40, 1.24), deckSlabProto.material);
+      pier.position.set(side * 2.48, 0.70, 0);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      scene.add(pier);
+
+      // Road safety barriers cleanly between pylon and twin anchor blocks (Z = ±0.40, clear of ±0.15 lanes!)
+      for (const zSide of [-0.40, 0.40]) {
+        const b = barrierRes.group.clone();
+        b.position.set(side * 3.25, deckY, zSide);
+        scene.add(b);
+      }
+    }
+
+    // 3. Cargo Ship Gliding Freely Under the Center Span (Z = -5 -> +5 along X = 0)
+    const ship = shipRes.group.clone();
+    ship.position.set(0, waterY - 0.14, -2.5);
+    scene.add(ship);
+
+    // 4. Bridge Main Span: 12 Modular Deck Bays (X = -2.70 .. +2.70, 0.45m each)
+    const NUM_BAYS = 12;
+    const bayPositions = [];
+    const deckBays = [];
+    const trussBays = [];
+    const fairingBays = [];
+
+    const deckRoot = new THREE.Group();
+    scene.add(deckRoot);
+
+    const trussRoot = new THREE.Group();
+    scene.add(trussRoot);
+    parts.fachwerk = { node: trussRoot, from: [0, -0.85, 0], turn: 0.0 };
+
+    const fairingRoot = new THREE.Group();
+    scene.add(fairingRoot);
+    parts.windprofil = { node: fairingRoot, from: [0, 0, 0.65], turn: 0.0 };
+
+    for (let i = 0; i < NUM_BAYS; i++) {
+      const bx = -2.475 + i * 0.45;
+      bayPositions.push(bx);
+
+      const dBay = new THREE.Group();
+      dBay.add(deckSlabProto.clone(), deckAsphaltProto.clone());
+      dBay.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      dBay.position.set(bx, deckY, 0);
+      deckRoot.add(dBay);
+      deckBays.push(dBay);
+
+      const tBay = trussProto.clone();
+      tBay.castShadow = true;
+      tBay.receiveShadow = true;
+      tBay.position.set(bx, deckY, 0);
+      trussRoot.add(tBay);
+      trussBays.push(tBay);
+
+      const fBay = fairingProto.clone();
+      fBay.castShadow = true;
+      fBay.receiveShadow = true;
+      fBay.position.set(bx, deckY, 0);
+      fairingRoot.add(fBay);
+      fairingBays.push(fBay);
+    }
+
+    // 5. Step 2 (pylon_seile): Tall Steel H-Pylons + Parabolic Main Cables + Dynamic Vertical Hangers
+    const pylonSeileRoot = new THREE.Group();
+    scene.add(pylonSeileRoot);
+
+    const pylonBaseY = 1.35; // saddle top at 1.35 + 3.14 = 4.49m!
+    const saddleY = pylonBaseY + 3.14;
+    const pylonLeftPivot = new THREE.Group();
+    pylonLeftPivot.position.set(-2.48, pylonBaseY, 0);
+    const pylonLeft = pylonProto.clone();
+    pylonLeft.castShadow = true;
+    pylonLeftPivot.add(pylonLeft);
+
+    const pylonRightPivot = new THREE.Group();
+    pylonRightPivot.position.set(2.48, pylonBaseY, 0);
+    const pylonRight = pylonProto.clone();
+    pylonRight.castShadow = true;
+    pylonRightPivot.add(pylonRight);
+    pylonSeileRoot.add(pylonLeftPivot, pylonRightPivot);
+
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.74, roughness: 0.42 });
+    const cableSagMidY = deckY + 0.24; // lowest main cable dip at X = 0 (2.92m)
+
+    // Dynamic Main Parabolic Cables (front Z = -0.44, back Z = +0.44) + Vertical Hangers
+    const mainCableGroup = new THREE.Group();
+    pylonSeileRoot.add(mainCableGroup);
+
+    const hangerMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.82, roughness: 0.30 });
+    const hangerGeo = new THREE.CylinderGeometry(0.011, 0.011, 1.0, 8);
+    const hangers = [];
+    for (let i = 1; i < NUM_BAYS - 1; i++) {
+      for (const zSign of [-1, 1]) {
+        const hm = new THREE.Mesh(hangerGeo, hangerMat);
+        hm.castShadow = true;
+        pylonSeileRoot.add(hm);
+        hangers.push({ mesh: hm, bayIdx: i, x: bayPositions[i], z: zSign * 0.44 });
+      }
+    }
+    parts.pylon_seile = { node: pylonSeileRoot, from: [0, 1.85, 0], turn: 0.0 };
+
+    // 6. Step 3 (ankerbloecke): Split Flanking Shore Concrete Anchor Blocks + Rear Backstays + 3D Force Vectors!
+    const anchorRoot = new THREE.Group();
+    scene.add(anchorRoot);
+
+    const anchorX = 4.30;
+    const anchorBaseY = 2.02;
+    const anchorCableY = anchorBaseY + 0.62; // 2.64m
+
+    for (const side of [-1, 1]) {
+      // Twin massive concrete anchor pedestals flanking outer cable planes (±0.54m), leaving Z = -0.36..+0.36 roadway open!
+      for (const zOff of [-0.54, 0.54]) {
+        const ab = new THREE.Group();
+        const conc = anchorConcreteProto.clone();
+        const beam = anchorSteelProto.clone();
+        conc.scale.set(1.0, 1.0, 0.30);
+        beam.scale.set(1.0, 1.0, 0.30);
+        conc.castShadow = true;
+        conc.receiveShadow = true;
+        ab.add(conc, beam);
+        ab.position.set(side * anchorX, anchorBaseY, zOff);
+        if (side === 1) ab.rotation.y = Math.PI;
+        anchorRoot.add(ab);
+      }
+    }
+
+    const backstayGroup = new THREE.Group();
+    anchorRoot.add(backstayGroup);
+
+    // 3D Force Vector Arrows (Stage 3 AHA: Tension pulling into Anchor Blocks + Vertical Compression down Pylons!)
+    const forceArrowsGroup = new THREE.Group();
+    const tensionArrows = [];
+    const compArrows = [];
+    for (const side of [-1, 1]) {
+      const tArr = createForceArrow(0xff5500, 0.78);
+      // Point along backstay down from tower top toward flanking anchor block
+      const fromPt = new THREE.Vector3(side * 2.55, saddleY - 0.12, 0.52);
+      const toPt = new THREE.Vector3(side * anchorX, anchorCableY + 0.14, 0.52);
+      const dir = toPt.clone().sub(fromPt).normalize();
+      tArr.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      tArr.position.copy(fromPt).lerp(toPt, 0.30);
+      forceArrowsGroup.add(tArr);
+      tensionArrows.push({ mesh: tArr, fromPt, toPt });
+
+      // Vertical downward compression arrow directly beside each pylon!
+      const cArr = createForceArrow(0x38bdf8, 0.95);
+      cArr.rotation.z = Math.PI; // points straight DOWN (-Y)!
+      cArr.position.set(side * 2.38, 4.10, 0.68);
+      forceArrowsGroup.add(cArr);
+      compArrows.push({ mesh: cArr, baseY: 4.10 });
+    }
+    forceArrowsGroup.visible = false;
+    anchorRoot.add(forceArrowsGroup);
+
+    parts.ankerbloecke = { node: anchorRoot, from: [0, -0.75, 0], turn: 0.0 };
+
+    // 7. Hero Ferrari Cars (Lead Ferrari + 2 Traffic Convoy Cars!)
+    const cars = [];
+    const carColors = [0xdc2626, 0x2563eb, 0xf59e0b];
+    for (let c = 0; c < 3; c++) {
+      const car = ferrariRes.group.clone();
+      car.traverse((o) => {
+        if (o.isMesh && o.material && (o.material.name || '').toLowerCase().includes('body')) {
+          o.material = o.material.clone();
+          o.material.color.setHex(carColors[c]);
+        }
+        if (o.isMesh) o.castShadow = true;
+      });
+      scene.add(car);
+      cars.push(car);
+    }
+
+    // 8. Soft Mist Wind Streamlines (Turbulent vortices at Stage 3 vs Smooth airflow at Stage 4!)
+    const windParticles = createParticleSystem(36, { color: 0xe0f2fe, size: 0.14, opacity: 0.45, style: 'mist' });
+    scene.add(windParticles.group);
+
+    // Helper: compute exact live vertical sag & torsional twist at any X coordinate
+    function getDeckState(time, x) {
+      const spanRatio = Math.max(0, 1 - Math.pow(x / 2.70, 2));
+
+      // Stage 0 bend & crack (5.8..9.6s)
+      const fail0 = smooth(time, 5.8, 8.8) * (1 - smooth(time, 9.6, 10.6));
+      // Stage 1 convoy sag under 3 cars (15.0..19.2s)
+      const fail1 = smooth(time, 15.0, 18.0) * (1 - smooth(time, 19.6, 21.0));
+      // Stage 2 tiny residual pull settle
+      const sag = -(fail0 * 0.42 + fail1 * 0.24) * spanRatio;
+
+      // Stage 3 strong crosswind torsional flutter (38.5..44.2s) damped out once wind fairings lock!
+      const flutterEnv = smooth(time, 38.4, 39.8) * (1 - smooth(time, 43.4, 45.2));
+      const twist = flutterEnv * 0.24 * Math.sin(time * 9.5 + x * 0.35) * spanRatio;
+
+      // Stage 0 break split tilt at center X=0
+      const crackOpen = fail0;
+      return { sag, twist, crackOpen };
+    }
+
+    // Rebuild dynamic main cable geometry only when pylon tilt changes significantly
+    let prevTilt = -999;
+    let mainCableMeshes = [];
+    let backstayMeshes = [];
+
+    function updateCables(tiltAngle) {
+      if (Math.abs(tiltAngle - prevTilt) < 1e-4) return;
+      prevTilt = tiltAngle;
+
+      for (const m of mainCableMeshes) mainCableGroup.remove(m);
+      for (const m of backstayMeshes) backstayGroup.remove(m);
+      mainCableMeshes = [];
+      backstayMeshes = [];
+
+      // Exact top saddle world X/Y after inward pylon pivot tilt around (∓2.48, pylonBaseY)
+      const towerH = saddleY - pylonBaseY;
+      const saddleLeftX = -2.48 + Math.sin(tiltAngle) * towerH;
+      const saddleLeftY = pylonBaseY + Math.cos(tiltAngle) * towerH;
+      const saddleRightX = 2.48 - Math.sin(tiltAngle) * towerH;
+      const saddleRightY = pylonBaseY + Math.cos(tiltAngle) * towerH;
+
+      for (const zOff of [-0.44, 0.44]) {
+        const pts = [];
+        for (let s = 0; s <= 24; s++) {
+          const u = s / 24;
+          const x = THREE.MathUtils.lerp(saddleLeftX, saddleRightX, u);
+          const norm = (x / 2.48);
+          const y = cableSagMidY + (saddleLeftY - cableSagMidY) * (norm * norm);
+          pts.push(new THREE.Vector3(x, y, zOff));
+        }
+        mainCableMeshes.push(buildCableMesh(pts, 0.024, cableMat));
+
+        // Rear Backstays from anchor blocks up to tilted tower saddles
+        backstayMeshes.push(buildCableMesh([
+          new THREE.Vector3(-anchorX, anchorCableY, zOff),
+          new THREE.Vector3(saddleLeftX, saddleLeftY, zOff),
+        ], 0.022, cableMat));
+        backstayMeshes.push(buildCableMesh([
+          new THREE.Vector3(saddleRightX, saddleRightY, zOff),
+          new THREE.Vector3(anchorX, anchorCableY, zOff),
+        ], 0.022, cableMat));
+      }
+      for (const m of mainCableMeshes) mainCableGroup.add(m);
+      for (const m of backstayMeshes) backstayGroup.add(m);
+    }
+
+    const hits = findOverlaps({ pylonLeftPivot, pylonRightPivot }, 0.05);
+    if (hits.length) console.warn('Detected overlaps:', JSON.stringify(hits));
+    else console.log('Overlap check clean: 0 collisions across haengebruecke ocean span');
+
+    // Dynamic Multi-Shot Camera Sequence synced cleanly to 55.77s 4-step script!
+    const camMove = sequence([
+      // 0-2s Pattern Interrupt: Cargo ship passing directly beneath framing, red Ferrari already rolling onto bridge!
+      { t: 0.0, hold: 3.4, pos: [2.65, 3.70, 5.85], lookAt: [-0.15, 2.25, 0.0] },
+      // Stage 0 crack/bend zoom-in with micro-shake!
+      { t: 4.5, hold: 4.5, pos: [1.55, 3.15, 3.20], lookAt: [0.0, 2.45, 0.0], shake: 0.03 },
+      // Stage 1 (fachwerk): Truss bolts under deck -> 1 Ferrari passes -> 3 cars sag center!
+      { t: 9.8, hold: 3.6, pos: [1.85, 2.25, 3.15], lookAt: [0.0, 2.40, 0.0] },
+      { t: 14.2, hold: 4.2, pos: [1.65, 3.10, 3.55], lookAt: [0.0, 2.50, 0.0] },
+      // Stage 2 (pylon_seile): Tall Pylons + Tragseile + Hängeseile -> macro to inward tilting tower tops!
+      { t: 19.4, hold: 5.5, pos: [2.95, 4.10, 5.20], lookAt: [0.0, 2.95, 0.0] },
+      { t: 26.2, hold: 3.6, pos: [-1.15, 4.55, 2.60], lookAt: [-2.35, 4.05, 0.0] },
+      // Stage 3 (ankerbloecke): Wide enough to show BOTH flanking Anchor Block + Tension Arrow AND Pylon + Compression Arrow!
+      { t: 30.8, hold: 7.2, pos: [-2.10, 4.35, 6.20], lookAt: [-3.25, 2.85, 0.0] },
+      { t: 38.4, hold: 3.6, pos: [1.45, 3.10, 2.95], lookAt: [0.0, 2.62, 0.0], shake: 0.025 },
+      // Stage 4 (windprofil): Symmetrical <===> Wind Fairings snap onto deck -> wind slices smoothly!
+      { t: 42.8, hold: 4.8, pos: [1.25, 2.85, 2.35], lookAt: [0.0, 2.62, 0.35] },
+      // Reveal & Return: Full iconic suspension bridge over cargo ship & flowing cars!
+      { t: 48.2, hold: 4.5, pos: [2.95, 3.95, 5.65], lookAt: [0.0, 2.45, 0.0] },
+      { t: 53.2, hold: 2.8, pos: [2.65, 3.70, 5.85], lookAt: [-0.15, 2.25, 0.0] },
+    ]);
+
+    return (time) => {
+      camMove(time);
+      ocean.update(time);
+
+      // Cargo Ship glides freely beneath the bridge (0..18s first pass, 46..56s grand finale pass!)
+      const shipZ1 = THREE.MathUtils.lerp(-3.8, 4.2, smooth(time, 0.0, 14.0));
+      const shipZ2 = THREE.MathUtils.lerp(-4.2, 1.8, smooth(time, 45.0, 55.7));
+      ship.position.set(0, waterY - 0.14, time < 30.0 ? shipZ1 : shipZ2);
+      ship.rotation.z = Math.sin(time * 1.5) * 0.015;
+
+      // Stage 2 inward tower tilt (26.5..32.0s) resolved smoothly when Anchor Blocks lock in (32.0..34.0s)!
+      const inwardPull = smooth(time, 26.2, 29.2) * (1 - smooth(time, 32.2, 34.4));
+      const tiltAngle = inwardPull * 0.10; // ~5.7° clear inward lean!
+      pylonLeftPivot.rotation.z = -tiltAngle;
+      pylonRightPivot.rotation.z = tiltAngle;
+      updateCables(tiltAngle);
+
+      // Update Deck Bays, Truss Bays, Wind Fairings, and Vertical Hangers dynamically!
+      for (let i = 0; i < NUM_BAYS; i++) {
+        const bx = bayPositions[i];
+        const { sag, twist, crackOpen } = getDeckState(time, bx);
+        const gapSplit = crackOpen * (i < NUM_BAYS / 2 ? -0.025 : 0.025);
+        const tiltCrack = crackOpen * (i < NUM_BAYS / 2 ? -0.08 : 0.08) * (1 - Math.abs(bx) / 2.7);
+
+        deckBays[i].position.set(bx + gapSplit, deckY + sag, 0);
+        deckBays[i].rotation.set(twist, 0, tiltCrack);
+
+        trussBays[i].position.set(bx, deckY + sag, 0);
+        trussBays[i].rotation.set(twist, 0, 0);
+
+        fairingBays[i].position.set(bx, deckY + sag, 0);
+        fairingBays[i].rotation.set(twist, 0, 0);
+      }
+
+      // Vertical Hangers track live cable curve top -> live sagging/twisting deck edge bottom!
+      const towerH = saddleY - pylonBaseY;
+      const saddleLeftY = pylonBaseY + Math.cos(tiltAngle) * towerH;
+      for (const h of hangers) {
+        const norm = h.x / 2.48;
+        const yTop = cableSagMidY + (saddleLeftY - cableSagMidY) * (norm * norm);
+        const { sag, twist } = getDeckState(time, h.x);
+        const yBot = deckY + sag + h.z * Math.sin(twist);
+        const len = Math.max(0.05, yTop - yBot);
+        h.mesh.scale.set(1, len, 1);
+        h.mesh.position.set(h.x, (yTop + yBot) * 0.5, h.z);
+      }
+
+      // Stage 3 Force Arrows pulsing animation (34.5..39.2s)
+      forceArrowsGroup.visible = time >= 34.4 && time <= 39.2;
+      if (forceArrowsGroup.visible) {
+        const pulseCycle = (time * 1.4) % 1;
+        for (const ta of tensionArrows) {
+          ta.mesh.position.copy(ta.fromPt).lerp(ta.toPt, 0.25 + pulseCycle * 0.45);
+        }
+        for (const ca of compArrows) {
+          ca.mesh.position.y = ca.baseY - pulseCycle * 0.65;
+        }
+      }
+
+      // Ferrari Car(s) oriented along ±X (ferrari_car.glb nose is +Z, so rotY = +PI/2 drives +X, -PI/2 drives -X!)
+      const pos0 = time < 9.8
+        ? THREE.MathUtils.lerp(-1.55, 0.0, smooth(time, 0.0, 6.2))
+        : time < 20.0
+          ? THREE.MathUtils.lerp(-3.2, 3.6, smooth(time, 11.2, 18.4))
+          : ((time * 0.95) % 8.4) - 4.2;
+
+      const showConvoy = (time >= 14.2 && time < 19.6) || time >= 24.5;
+      const carConfigs = [
+        { x: pos0, z: 0.15, dir: 1, show: true },
+        { x: time < 20.0 ? THREE.MathUtils.lerp(3.2, -0.3, smooth(time, 14.0, 17.8)) : 4.2 - (((time + 2.8) * 0.95) % 8.4), z: -0.15, dir: -1, show: showConvoy },
+        { x: time < 20.0 ? THREE.MathUtils.lerp(-3.8, -0.65, smooth(time, 14.4, 18.0)) : (((time + 5.6) * 0.95) % 8.4) - 4.2, z: 0.15, dir: 1, show: showConvoy },
+      ];
+
+      for (let i = 0; i < cars.length; i++) {
+        const cfg = carConfigs[i];
+        const car = cars[i];
+        car.visible = cfg.show;
+        if (!cfg.show) continue;
+        const { sag, twist } = getDeckState(time, cfg.x);
+        const { sag: sagAhead } = getDeckState(time, cfg.x + 0.15 * cfg.dir);
+        const pitch = -Math.atan2(sagAhead - sag, 0.15);
+        car.position.set(cfg.x, deckY + 0.005 + sag + cfg.z * Math.sin(twist), cfg.z);
+        // Order YXZ: yaw along bridge (±PI/2), local pitch along slope, local roll matching deck twist!
+        car.rotation.order = 'YXZ';
+        car.rotation.set(pitch, cfg.dir > 0 ? Math.PI / 2 : -Math.PI / 2, cfg.dir > 0 ? -twist : twist);
+      }
+
+      // Wind Streamlines (38.5..55.7s): turbulent bouncing swirls before fairings, sleek slicing lines after!
+      const showWind = time >= 38.4;
+      windParticles.group.visible = showWind;
+      if (showWind) {
+        const calm = smooth(time, 44.2, 46.2);
+        windParticles.group.children.forEach((m, i) => {
+          const ph = (time * 1.15 + i * 0.055) % 1;
+          m.visible = true;
+          const wx = ((i % 9) - 4) * 0.55;
+          const wz = THREE.MathUtils.lerp(1.45, -1.35, ph);
+          const arch = Math.sin(ph * Math.PI) * (i % 2 === 0 ? 0.22 : -0.18);
+          const swirl = (1 - calm) * Math.sin(ph * Math.PI * 3 + i) * 0.25;
+          m.position.set(wx, deckY - 0.04 + arch * calm + swirl, wz);
+          m.scale.setScalar(0.11 + calm * 0.04);
+          m.material.opacity = 0.42 * Math.sin(ph * Math.PI);
+        });
+      }
+    };
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "music": { "style": "doc", "bpm": 96, "energy": 0.78, "fade": 1.8 },
+  "sfx": [
+    { "t": 0.2, "file": "assets/sfx/water_flow.wav", "gain": 0.35, "dur": 10.5 },
+    { "t": 8.2, "synth": "boom", "gain": 0.55 },
+    { "t": 11.5, "synth": "whoosh", "gain": 0.45 },
+    { "t": 12.6, "file": "assets/sfx/heavy_thud.wav", "gain": 0.65 },
+    { "t": 14.3, "file": "assets/sfx/bolt_torque.wav", "gain": 0.60 },
+    { "t": 15.6, "file": "assets/sfx/metallic_snap.wav", "gain": 0.55 },
+    { "t": 17.0, "file": "assets/sfx/water_flow.wav", "gain": 0.42, "dur": 5.5 },
+    { "t": 21.5, "synth": "ting", "gain": 0.45 },
+    { "t": 26.5, "synth": "whoosh", "gain": 0.45 },
+    { "t": 27.9, "file": "assets/sfx/heavy_thud.wav", "gain": 0.62 },
+    { "t": 29.6, "file": "assets/sfx/engine_start.wav", "gain": 0.72 },
+    { "t": 31.1, "file": "assets/sfx/engine_idle.wav", "gain": 0.42, "dur": 5.5 },
+    { "t": 32.0, "file": "assets/sfx/rotation_whir.wav", "gain": 0.45, "dur": 3.5 },
+    { "t": 35.8, "synth": "boom", "gain": 0.50 },
+    { "t": 42.0, "synth": "whoosh", "gain": 0.45 },
+    { "t": 43.2, "file": "assets/sfx/bolt_torque.wav", "gain": 0.58 },
+    { "t": 45.6, "file": "assets/sfx/cylinder_settle.wav", "gain": 0.58 },
+    { "t": 47.4, "file": "assets/sfx/seal_click.wav", "gain": 0.52 },
+    { "t": 48.0, "file": "assets/sfx/smooth_run.wav", "gain": 0.40, "dur": 5.8 },
+    { "t": 50.0, "synth": "ting", "gain": 0.58 }
+  ]
+}

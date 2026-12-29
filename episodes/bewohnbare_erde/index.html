@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Bewohnbare Erde — Wissenssnack</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #111111; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createStudioLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createWaterNormalTexture } from '/factory/render/threejs/kit/environments/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+function latLonToVec3(latDeg, lonDeg, radius) {
+  const phi = ((90 - latDeg) * Math.PI) / 180;
+  const theta = ((lonDeg + 180) * Math.PI) / 180;
+  return new THREE.Vector3(
+    -radius * Math.sin(phi) * Math.cos(theta),
+    radius * Math.cos(phi),
+    radius * Math.sin(phi) * Math.sin(theta)
+  );
+}
+
+// Curated real global landmass & major coastal/river population hotspots [lat, lon, clusterWeight]
+const LAND_CLUSTERS = [
+  [26, 82, 1.0], [22, 88, 0.95], [31, 121, 0.98], [23, 113, 0.96], [35, 139, 0.88],
+  [37, 127, 0.82], [-6, 107, 0.88], [30, 72, 0.90], [24, 90, 0.92], [14, 100, 0.72],
+  [51, 10, 0.78], [48, 2, 0.76], [52, 0, 0.75], [45, 9, 0.68], [41, 29, 0.70],
+  [30, 31, 0.88], [6, 3, 0.90], [9, 7, 0.74], [-26, 28, 0.60], [-1, 37, 0.65],
+  [40, -74, 0.82], [34, -118, 0.72], [19, -99, 0.80], [-23, -46, 0.84], [-34, -58, 0.66],
+  [4, -74, 0.62], [38, 121, 0.78], [21, 105, 0.76], [10, 106, 0.74], [34, 108, 0.70],
+];
+
+const ARID_ICE_ZONES = [
+  [74, -42], [78, -20], [-78, 30], [-82, -60], [23, 12], [20, -4], [24, 44], [33, 86],
+  [-24, 133], [65, 115], [64, -105], [-20, -68], [42, 62], [26, 28],
+];
+
+const OTHER_LAND_ZONES = [
+  [46, 25], [56, 40], [50, -98], [39, -95], [-10, -55], [-14, 24], [15, 18], [37, -120],
+  [-33, 151], [-37, 145], [59, 18], [43, 132], [53, 84], [12, 77], [1, 103], [36, 3],
+];
+
+async function loadTex(loader, url, srgb = true, repX = 1, repY = 1) {
+  return new Promise((res, rej) => {
+    loader.load(url, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repX, repY);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+}
+
+function createStarfield(count = 260) {
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const a = (i * 137.5 * Math.PI) / 180;
+    const r = 8 + (i % 7) * 1.4;
+    pos[i * 3] = Math.cos(a) * r;
+    pos[i * 3 + 1] = ((i * 29) % 14) - 5.5;
+    pos[i * 3 + 2] = -6 - (i % 9) * 1.2;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.045, transparent: true, opacity: 0.55 }));
+}
+
+function buildFarmlandRidges(mat) {
+  const g = new THREE.Group();
+  const a0 = (-110 * Math.PI) / 180;
+  const a1 = (-78 * Math.PI) / 180;
+  for (let ring = 0; ring < 9; ring++) {
+    const r = 0.20 + ring * 0.095;
+    const pts = [];
+    for (let s = 0; s <= 10; s++) {
+      const a = a0 + (a1 - a0) * (s / 10);
+      pts.push(new THREE.Vector3(r * Math.cos(a), 0.132, -r * Math.sin(a)));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.0065, 6, false), mat);
+    g.add(mesh);
+  }
+  return g;
+}
+
+createScene({
+  background: 0x111111,
+  hdri: '/assets/hdri/studio_small_09_1k.hdr',
+  envIntensity: 0.42,
+  light: createStudioLighting,
+  exposure: 0.96,
+  fov: 38,
+  postprocessing: {
+    bloom: { strength: 0.14, radius: 0.30, threshold: 1.35 },
+  },
+  async build({ scene, parts, sequence, lights }) {
+    const loader = new THREE.TextureLoader();
+    const waterNormal = createWaterNormalTexture();
+    waterNormal.repeat.set(16, 16);
+
+    const [
+      earthColor, earthNormal, earthSpec,
+      snowDiff, snowNor, sandDiff, sandNor, forestDiff, forestNor,
+      cadRes, pineRes, manRes, walkerRes
+    ] = await Promise.all([
+      loadTex(loader, '/assets/textures/earth/earth_atmos_2048.jpg', true),
+      loadTex(loader, '/assets/textures/earth/earth_normal_2048.jpg', false),
+      loadTex(loader, '/assets/textures/earth/earth_specular_2048.jpg', false),
+      loadTex(loader, '/assets/textures/snow_02/snow_02_diffuse_1k.jpg', true, 2, 2),
+      loadTex(loader, '/assets/textures/snow_02/snow_02_nor_gl_1k.jpg', false, 2, 2),
+      loadTex(loader, '/assets/textures/coast_sand_01/coast_sand_01_diffuse_1k.jpg', true, 2, 2),
+      loadTex(loader, '/assets/textures/coast_sand_01/coast_sand_01_nor_gl_1k.jpg', false, 2, 2),
+      loadTex(loader, '/assets/textures/forest_ground_04/forest_ground_04_diffuse_1k.jpg', true, 2, 2),
+      loadTex(loader, '/assets/textures/forest_ground_04/forest_ground_04_nor_gl_1k.jpg', false, 2, 2),
+      loadModel('models/earth_sectors.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/pine_tree/pine_tree.glb', { targetHeight: 0.11, groundY: 0 }),
+      loadModel('/assets/models/walking-pedestrian-man/walking-pedestrian-man.glb', { targetHeight: 0.036, groundY: 0 }),
+      loadModel('/assets/models/human-figure-walking-pose/human-figure-walking-pose.glb', { targetHeight: 0.036, groundY: 0 }),
+    ]);
+
+    if (lights.key) {
+      lights.key.position.set(3.2, 4.8, 3.8);
+      lights.key.intensity = 2.35;
+      lights.key.shadow.bias = -0.0004;
+    }
+    if (lights.fill) {
+      lights.fill.intensity = 0.45;
+    }
+
+    scene.add(createStarfield(240));
+
+    // Subtle dark architectural pedestal floor under diorama
+    const studioStage = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.75, 1.85, 0.08, 48),
+      new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.72, metalness: 0.35 })
+    );
+    studioStage.position.set(0, -0.10, 0);
+    studioStage.receiveShadow = true;
+    scene.add(studioStage);
+
+    // UPPER HERO: 3D NASA 2K Earth Globe centered at Y = 1.44 (R = 0.56m)
+    const globeOrigin = new THREE.Group();
+    globeOrigin.position.set(0, 1.42, -0.08);
+    scene.add(globeOrigin);
+
+    const earthMat = new THREE.MeshStandardMaterial({
+      map: earthColor,
+      normalMap: earthNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: earthSpec,
+      roughness: 0.55,
+      metalness: 0.12,
+    });
+    const earthSphere = new THREE.Mesh(new THREE.SphereGeometry(0.56, 72, 48), earthMat);
+    earthSphere.castShadow = true;
+    globeOrigin.add(earthSphere);
+
+    // Subtle translucent blue ocean rim shell over globe that peels off cleanly without grid artifacts
+    const oceanShellMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.22,
+      transparent: true,
+      opacity: 0.18,
+      roughness: 0.16,
+      clearcoat: 1.0,
+      depthWrite: false,
+    });
+    const globeOceanShell = new THREE.Mesh(new THREE.SphereGeometry(0.570, 56, 36, 0, Math.PI * 1.42), oceanShellMat);
+    globeOrigin.add(globeOceanShell);
+
+    // Thin atmospheric horizon rim around globe
+    const atmosRim = new THREE.Mesh(
+      new THREE.SphereGeometry(0.586, 48, 32),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.11, side: THREE.BackSide })
+    );
+    globeOrigin.add(atmosRim);
+
+    // 140 Slimmer Instanced Golden Population Columns (#FFCE00) mapped onto 3D Earth Globe!
+    const pinGeo = new THREE.CylinderGeometry(0.0068, 0.0080, 1.0, 8);
+    pinGeo.translate(0, 0.5, 0);
+    const pinMat = new THREE.MeshStandardMaterial({
+      color: 0xffce00, emissive: 0xd97706, emissiveIntensity: 0.72, roughness: 0.25, metalness: 0.4,
+    });
+    const globePins = new THREE.InstancedMesh(pinGeo, pinMat, 140);
+    globeOrigin.add(globePins);
+
+    // Precompute deterministic start -> oceanRemoved -> aridRemoved -> urbanClustered coordinates per pin
+    const pinData = [];
+    for (let i = 0; i < 140; i++) {
+      // Uniform golden-angle spiral over whole sphere for firstTest (0..10.5s)
+      const z0 = 1 - (2 * (i + 0.5)) / 140;
+      const r0 = Math.sqrt(Math.max(0, 1 - z0 * z0));
+      const ang0 = i * 2.3999632;
+      const latStart = (Math.asin(z0) * 180) / Math.PI;
+      const lonStart = ((ang0 * 180) / Math.PI) % 360 - 180;
+
+      // Target cluster in final stage (mostly coastal/river hubs!)
+      const c = LAND_CLUSTERS[i % LAND_CLUSTERS.length];
+      const latFinal = c[0] + Math.sin(i * 1.7) * 3.8;
+      const lonFinal = c[1] + Math.cos(i * 2.3) * 4.5;
+
+      // Intermediate target: some pins first touch arid/other land before condensing into green corridors
+      const o = OTHER_LAND_ZONES[i % OTHER_LAND_ZONES.length];
+      const a = ARID_ICE_ZONES[i % ARID_ICE_ZONES.length];
+      const latMidLand = i % 3 === 0 ? a[0] : (i % 2 === 0 ? o[0] : latFinal);
+      const lonMidLand = i % 3 === 0 ? a[1] : (i % 2 === 0 ? o[1] : lonFinal);
+      const latHab = i % 4 === 0 ? o[0] : latFinal;
+      const lonHab = i % 4 === 0 ? o[1] : lonFinal;
+
+      pinData.push({ latStart, lonStart, latMidLand, lonMidLand, latHab, lonHab, latFinal, lonFinal, weight: c[2] });
+    }
+
+    // LOWER HERO PLATFORM: 3D Stratified Earth Surface Diorama (radius 1.18m, at Y = 0)
+    const cadMap = {};
+    cadRes.group.traverse((c) => {
+      if (c.isMesh && c.name) cadMap[c.name] = c;
+    });
+    const baseTray = cadMap['base_tray'];
+    const ocean71 = cadMap['ocean_71'];
+    const iceDesertSect = cadMap['ice_desert_sect'];
+    const mountainPeaks = cadMap['mountain_peaks'];
+    const snowCaps = cadMap['snow_caps'];
+    const farmSect = cadMap['farm_sect'];
+    const riverCoastSect = cadMap['river_coast_sect'];
+    const forestSect = cadMap['forest_sect'];
+    const citySkyline = cadMap['city_skyline'];
+
+    const platformGroup = new THREE.Group();
+    platformGroup.position.set(0, 0.0, 0.05);
+    scene.add(platformGroup);
+
+    if (baseTray) {
+      baseTray.material = new THREE.MeshStandardMaterial({ color: 0x181c24, metalness: 0.72, roughness: 0.30 });
+      baseTray.receiveShadow = true;
+      platformGroup.add(baseTray);
+    }
+
+    // Baseline 100% Earth Surface Disc stays continuous: Ocean (71%) + Ice/Desert Wing (29% of land) + Green Habitable Core (20.6% of Earth)!
+    const oceanMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0b5ea8, emissive: 0x06294d, emissiveIntensity: 0.22,
+      normalMap: waterNormal, normalScale: new THREE.Vector2(0.035, 0.035),
+      roughness: 0.26, metalness: 0.08, clearcoat: 0.65,
+      transparent: true, opacity: 0.94,
+    });
+    const oceanBaseGroup = new THREE.Group();
+    platformGroup.add(oceanBaseGroup);
+    if (ocean71) {
+      ocean71.material = oceanMat;
+      ocean71.receiveShadow = true;
+      oceanBaseGroup.add(ocean71);
+    }
+
+    // Step 1: parts.ozeane — Gold/Cyan coastline boundary trim isolating the 29% landmass!
+    const oceanRimGroup = new THREE.Group();
+    platformGroup.add(oceanRimGroup);
+    parts.ozeane = { node: oceanRimGroup, from: [0, 0.35, 0], turn: 0 };
+    const coastBoundaryMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.25,
+    });
+    const coastBoundary = new THREE.Mesh(
+      new THREE.TorusGeometry(1.105, 0.011, 8, 36, (104.4 * Math.PI) / 180),
+      coastBoundaryMat
+    );
+    coastBoundary.rotation.x = Math.PI / 2;
+    coastBoundary.rotation.z = (-142.2 * Math.PI) / 180;
+    coastBoundary.position.set(0, 0.140, 0);
+    oceanRimGroup.add(coastBoundary);
+
+    // Solid 30.3° Ice/Desert Wing always visible as green land during 0..20.2s, then crystallizes & slides away at Step 2!
+    const iceDesertSlideGroup = new THREE.Group();
+    platformGroup.add(iceDesertSlideGroup);
+    const iceWingMat = new THREE.MeshStandardMaterial({
+      map: sandDiff, normalMap: sandNor, color: 0x3b7a4c, roughness: 0.80,
+    });
+    if (iceDesertSect) {
+      iceDesertSect.material = iceWingMat;
+      iceDesertSect.castShadow = true;
+      iceDesertSect.receiveShadow = true;
+      iceDesertSlideGroup.add(iceDesertSect);
+    }
+
+    // Step 2: parts.eis_wueste — White Snow Glacier Cap + CC0 Alpine Rocks drop cleanly onto iceDesertSlideGroup!
+    const iceDesertGroup = new THREE.Group();
+    iceDesertSlideGroup.add(iceDesertGroup);
+    parts.eis_wueste = { node: iceDesertGroup, from: [0, 0.35, 0], turn: 0 };
+    const snowCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.07, 1.07, 0.024, 18, 1, false, (-141 * Math.PI) / 180 + Math.PI / 2, (15 * Math.PI) / 180),
+      new THREE.MeshStandardMaterial({ map: snowDiff, normalMap: snowNor, color: 0xf8fafc, roughness: 0.60 })
+    );
+    snowCap.position.set(0, 0.146, 0);
+    iceDesertGroup.add(snowCap);
+
+    // Real Sculpted Jagged Alpine Granite Peaks & Snow Glacier Caps grounded cleanly on ice_desert_sect!
+    if (mountainPeaks) {
+      mountainPeaks.material = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.88, metalness: 0.06, flatShading: true });
+      mountainPeaks.castShadow = true;
+      iceDesertGroup.add(mountainPeaks);
+    }
+    if (snowCaps) {
+      snowCaps.material = new THREE.MeshStandardMaterial({ map: snowDiff, normalMap: snowNor, color: 0xf8fafc, roughness: 0.52, flatShading: true });
+      snowCaps.castShadow = true;
+      iceDesertGroup.add(snowCaps);
+    }
+
+    // Permanent 20.6% Green Habitable Base Sectors (always visible from 0.0s, tinted cleanly at Step 3!)
+    const farmBaseMat = new THREE.MeshStandardMaterial({ color: 0x2f7644, roughness: 0.78 });
+    const forestBaseMat = new THREE.MeshStandardMaterial({
+      map: forestDiff, normalMap: forestNor, color: 0x2d6a3e, roughness: 0.80,
+    });
+    if (farmSect) {
+      farmSect.material = farmBaseMat;
+      farmSect.receiveShadow = true;
+      platformGroup.add(farmSect);
+    }
+    if (forestSect) {
+      forestSect.material = forestBaseMat;
+      forestSect.receiveShadow = true;
+      platformGroup.add(forestSect);
+    }
+    if (riverCoastSect) {
+      riverCoastSect.material = new THREE.MeshStandardMaterial({ color: 0x228b4d, roughness: 0.65 });
+      riverCoastSect.receiveShadow = true;
+      platformGroup.add(riverCoastSect);
+    }
+
+    // Step 3: parts.fluesse_kuesten — Crop Ridges + CC0 Pine Forest + Glowing River + #FFCE00 Skyline & Pedestrians!
+    const habGroup = new THREE.Group();
+    platformGroup.add(habGroup);
+    parts.fluesse_kuesten = { node: habGroup, from: [0, 0.35, 0], turn: 0 };
+
+    const cropMat = new THREE.MeshStandardMaterial({ color: 0x6b8e23, roughness: 0.78 });
+    const farmRidges = buildFarmlandRidges(cropMat);
+    habGroup.add(farmRidges);
+
+    // Scatter denser grounded CC0 Pine Trees inside forest_sect (-62 .. -40 deg)
+    const treePlacements = [
+      [-60, 0.38], [-54, 0.54], [-47, 0.44], [-58, 0.74], [-49, 0.78], [-42, 0.62],
+      [-56, 0.94], [-45, 0.92], [-61, 0.60], [-51, 0.64], [-43, 0.80], [-53, 0.90],
+    ];
+    treePlacements.forEach(([deg, rad], idx) => {
+      const a = (deg * Math.PI) / 180;
+      const tMesh = pineRes.group.clone();
+      tMesh.scale.setScalar(0.80 + (idx % 3) * 0.16);
+      tMesh.position.set(rad * Math.cos(a), 0.134, -rad * Math.sin(a));
+      tMesh.rotation.y = idx * 0.9;
+      habGroup.add(tMesh);
+    });
+    // Glowing Water Strip trimmed cleanly inside river groove behind coastal city core (never sticks past edge!)
+    const riverWaterMat = new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35,
+      normalMap: waterNormal, normalScale: new THREE.Vector2(0.04, 0.04), roughness: 0.14, clearcoat: 0.85,
+    });
+    const riverWater = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.014, 0.64), riverWaterMat);
+    const rAng = (-71.5 * Math.PI) / 180;
+    riverWater.position.set(0.42 * Math.cos(rAng), 0.129, -0.42 * Math.sin(rAng));
+    riverWater.rotation.y = (20 * Math.PI) / 180;
+    habGroup.add(riverWater);
+
+    // Highlighted #FFCE00 Gold ~1% Urban Pad (snugly inside riverCoastSect wedge!) + Architectural Skyscrapers + Crowded CC0 Humans!
+    const cityAng = (-70.2 * Math.PI) / 180;
+    const urbanPad = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.095, 0.100, 0.010, 28),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e293b, emissive: 0x92400e, emissiveIntensity: 0.25, metalness: 0.45, roughness: 0.40,
+      })
+    );
+    urbanPad.position.set(0.82 * Math.cos(cityAng), 0.136, -0.82 * Math.sin(cityAng));
+    habGroup.add(urbanPad);
+
+    const urbanGoldRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.098, 0.006, 8, 32),
+      new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xd97706, emissiveIntensity: 0.70, roughness: 0.25 })
+    );
+    urbanGoldRing.rotation.x = Math.PI / 2;
+    urbanGoldRing.position.set(0.82 * Math.cos(cityAng), 0.141, -0.82 * Math.sin(cityAng));
+    habGroup.add(urbanGoldRing);
+
+    if (citySkyline) {
+      citySkyline.material = new THREE.MeshStandardMaterial({
+        color: 0xfde047, emissive: 0xb45309, emissiveIntensity: 0.36, metalness: 0.84, roughness: 0.20,
+      });
+      citySkyline.castShadow = true;
+      habGroup.add(citySkyline);
+    }
+
+    // Place 6 Small Dark-Bronze Pedestrian Figures tucked cleanly inside the 0.095m urban plaza!
+    const bronzeHumanMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.45 });
+    for (let h = 0; h < 6; h++) {
+      const a = cityAng + (h - 2.5) * 0.024;
+      const rad = 0.75 + (h % 2) * 0.14;
+      const hum = (h % 2 === 0 ? manRes.group : walkerRes.group).clone();
+      hum.traverse((c) => {
+        if (c.isMesh && h % 2 === 1) c.material = bronzeHumanMat;
+      });
+      hum.position.set(rad * Math.cos(a), 0.141, -rad * Math.sin(a));
+      hum.rotation.y = h * 1.2;
+      habGroup.add(hum);
+    }
+
+    // Platform Population Columns (22 Sleek Instanced Gold Data Spires surrounding skyline cleanly!)
+    const trayPinGeo = new THREE.CylinderGeometry(0.0062, 0.0075, 1.0, 8);
+    trayPinGeo.translate(0, 0.5, 0);
+    const trayPins = new THREE.InstancedMesh(trayPinGeo, pinMat, 22);
+    platformGroup.add(trayPins);
+
+    const trayPinSpec = [];
+    for (let i = 0; i < 22; i++) {
+      const deg0 = (i / 22) * 360;
+      const rad0 = 0.30 + ((i * 7) % 10) * 0.072;
+      const degLand = -139 + (i / 21) * 98;
+      const radLand = 0.26 + ((i * 5) % 9) * 0.085;
+      const degHab = -109 + (i / 21) * 68;
+      const radHab = 0.28 + ((i * 3) % 8) * 0.090;
+      // Final (~1% Urban River-Coast concentration): tight arc BEHIND skyline (rad 0.54..0.68) so skyscrapers stay prominent in front!
+      const degCity = -74.0 + (i / 21) * 7.6;
+      const radCity = 0.54 + ((i * 11) % 6) * 0.028;
+      trayPinSpec.push({ deg0, rad0, degLand, radLand, degHab, radHab, degCity, radCity });
+    }
+
+    // Camera Sequence synced to real 49.5s Wissenssnack track!
+    const track = sequence([
+      // 0..10s: Hero 3D Earth + uniform full platform rotating cleanly
+      { t: 0.0, pos: [0.35, 1.95, 4.35], lookAt: [0.0, 0.85, 0.0], fov: 39 },
+      { t: 5.5, pos: [-0.25, 2.02, 4.15], lookAt: [0.0, 0.82, 0.0], fov: 39 },
+      // 10.4..19.5s (ozeane): Pull back / slightly tilted overhead as 71% blue ocean slides out!
+      { t: 10.6, pos: [0.45, 2.38, 3.65], lookAt: [0.0, 0.65, 0.0], fov: 38 },
+      { t: 16.5, pos: [0.22, 2.45, 3.35], lookAt: [-0.08, 0.50, 0.15], fov: 37 },
+      // 20.0..30.4s (eis_wueste): Frame BOTH the separating snow/sand/rock wing on the left AND remaining green habitable shelf on the right!
+      { t: 20.5, pos: [-0.42, 1.92, 2.72], lookAt: [-0.36, 0.16, 0.36], fov: 38 },
+      { t: 27.5, pos: [-0.22, 1.78, 2.56], lookAt: [-0.28, 0.16, 0.40], fov: 37 },
+      // 30.8..41.8s (fluesse_kuesten): Dive into farm ridges -> CC0 forest -> glowing ~1% river coast skyline above captions!
+      { t: 31.2, pos: [0.22, 1.32, 1.98], lookAt: [0.16, 0.14, 0.56], fov: 35 },
+      { t: 35.6, pos: [0.58, 0.98, 1.72], lookAt: [0.26, 0.18, 0.68], fov: 34 },
+      { t: 40.8, pos: [0.64, 0.94, 1.64], lookAt: [0.26, 0.18, 0.68], fov: 34 },
+      // 42.6..49.5s (reveal + return): Unite glowing clustered Globe + sorted 3D diorama cleanly inside 9:16!
+      { t: 43.0, pos: [0.35, 2.18, 4.45], lookAt: [-0.08, 0.72, 0.0], fov: 40 },
+      { t: 46.8, pos: [0.35, 1.95, 4.35], lookAt: [0.0, 0.85, 0.0], fov: 39 },
+      { t: 49.5, pos: [0.35, 1.95, 4.35], lookAt: [0.0, 0.85, 0.0], fov: 39 },
+    ]);
+
+    const _m4 = new THREE.Matrix4();
+    const _q = new THREE.Quaternion();
+    const _s = new THREE.Vector3();
+    const _up = new THREE.Vector3(0, 1, 0);
+
+    return (time) => {
+      track(time);
+
+      // Continuous globe rotation (completes clean turn back to opening view at 49.5s!)
+      const rotProgress = time / 49.5;
+      globeOrigin.rotation.y = rotProgress * Math.PI * 2 - 1.55;
+      waterNormal.offset.set(time * 0.03, time * 0.015);
+
+      // Stage transitions driven continuously by time
+      const tOcean = smooth(time, 11.4, 13.6);
+      const tIce = smooth(time, 21.8, 24.4);
+      const tUrban = smooth(time, 34.8, 37.8);
+      const tReset = smooth(time, 47.0, 49.5);
+
+      // Peel Ocean Shell cleanly off Globe + Base keeping ALL separated segments inside 9:16 frame!
+      const oceanOut = tOcean * (1 - tReset);
+      globeOceanShell.scale.setScalar(1.0 + oceanOut * 0.10);
+      oceanShellMat.opacity = 0.18 * (1 - 0.82 * oceanOut);
+      oceanBaseGroup.position.set(-oceanOut * 0.26, -oceanOut * 0.08, -oceanOut * 0.28);
+
+      // Tint Ice/Desert Wing sandy-desert during Step 2 & slide cleanly inside frame to the left
+      const iceOut = tIce * (1 - tReset);
+      iceWingMat.color.lerpColors(new THREE.Color(0x3b7a4c), new THREE.Color(0xd9a05b), smooth(time, 20.2, 22.0) * (1 - tReset));
+      iceDesertSlideGroup.position.set(-iceOut * 0.24, -iceOut * 0.02, iceOut * 0.22);
+
+      // Tint Farm ground warm golden-amber when agricultural rows reveal (~30.8s+)
+      const farmBlend = smooth(time, 30.8, 33.0) * (1 - tReset);
+      farmBaseMat.color.lerpColors(new THREE.Color(0x2f7644), new THREE.Color(0xb68938), farmBlend);
+
+      // Animate 140 Spherical Globe Population Columns (concentrate + shoot taller!)
+      for (let i = 0; i < 140; i++) {
+        const d = pinData[i];
+        let lat = THREE.MathUtils.lerp(d.latStart, d.latMidLand, tOcean);
+        let lon = THREE.MathUtils.lerp(d.lonStart, d.lonMidLand, tOcean);
+        lat = THREE.MathUtils.lerp(lat, d.latHab, tIce);
+        lon = THREE.MathUtils.lerp(lon, d.lonHab, tIce);
+        lat = THREE.MathUtils.lerp(lat, d.latFinal, tUrban);
+        lon = THREE.MathUtils.lerp(lon, d.lonFinal, tUrban);
+
+        // Smooth return to opening uniform sphere distribution at 47.0..49.5s
+        lat = THREE.MathUtils.lerp(lat, d.latStart, tReset);
+        lon = THREE.MathUtils.lerp(lon, d.lonStart, tReset);
+
+        const h = THREE.MathUtils.lerp(
+          0.036,
+          THREE.MathUtils.lerp(0.115, THREE.MathUtils.lerp(0.17, 0.22 * d.weight, tUrban), tIce),
+          tOcean
+        ) * (1 - tReset) + 0.036 * tReset;
+
+        const p = latLonToVec3(lat, lon, 0.562);
+        const dir = p.clone().normalize();
+        _q.setFromUnitVectors(_up, dir);
+        _s.set(1, h, 1);
+        _m4.compose(p, _q, _s);
+        globePins.setMatrixAt(i, _m4);
+      }
+      globePins.instanceMatrix.needsUpdate = true;
+
+      // Animate 22 Platform Diorama Population Spires matching exact sector shrinkage!
+      for (let i = 0; i < 22; i++) {
+        const s = trayPinSpec[i];
+        let deg = THREE.MathUtils.lerp(s.deg0, s.degLand, tOcean);
+        let rad = THREE.MathUtils.lerp(s.rad0, s.radLand, tOcean);
+        deg = THREE.MathUtils.lerp(deg, s.degHab, tIce);
+        rad = THREE.MathUtils.lerp(rad, s.radHab, tIce);
+        deg = THREE.MathUtils.lerp(deg, s.degCity, tUrban);
+        rad = THREE.MathUtils.lerp(rad, s.radCity, tUrban);
+
+        deg = THREE.MathUtils.lerp(deg, s.deg0, tReset);
+        rad = THREE.MathUtils.lerp(rad, s.rad0, tReset);
+
+        const h = THREE.MathUtils.lerp(
+          0.055,
+          THREE.MathUtils.lerp(0.18, THREE.MathUtils.lerp(0.24, 0.28 + (i % 5) * 0.035, tUrban), tIce),
+          tOcean
+        ) * (1 - tReset) + 0.055 * tReset;
+
+        const a = (deg * Math.PI) / 180;
+        const pos = new THREE.Vector3(rad * Math.cos(a), 0.136, -rad * Math.sin(a));
+        _q.identity();
+        _s.set(1.0, h, 1.0);
+        _m4.compose(pos, _q, _s);
+        trayPins.setMatrixAt(i, _m4);
+      }
+      trayPins.instanceMatrix.needsUpdate = true;
+    };
+  },
+});
+</script>
+</body>
+</html>

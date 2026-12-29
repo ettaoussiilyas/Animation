@@ -1,0 +1,13 @@
+Titel: Warum leuchtet die Lichterkette weiter, obwohl eine Birne kaputt ist? (Von Null auf)
+
+Eine einzige Birne am Weihnachtsbaum brennt durch – doch der ganze Baum leuchtet einfach weiter! Wie funktioniert dieser versteckte Trick in jeder Mini-Glühbirne? 🎄💡⚡
+
+In 67 Sekunden schauen wir tief ins Glas einer Weihnachtsbaum-Birne von null auf:
+1️⃣ Reihenschaltung: Strom fließt wie durch einen Schlauch durch jeden einzelnen Glühfaden
+2️⃣ Versteckter Zusatzdraht (Shunt): Sitzt direkt unter dem Glühfaden, isoliert durch eine dünne Oxidschicht
+3️⃣ 230-Volt-Durchschlag: Brennt der Faden durch, schlägt die Spannung durch die Isolierschicht und schweißt den Bypass fest
+4️⃣ Mehr Spannung pro Birne: Die anderen Lämpchen leuchten etwas heller weiter – kaputte Birne also trotzdem bald tauschen!
+
+Welches Alltagsgeheimnis sollen wir als Nächstes von Null auf erklären? Schreib es in die Kommentare! 👇
+
+#Ingenieurwesen #TechnikErklärt #Lichterkette #Elektrotechnik #3DAnimation #VonNullAuf #Physik #Weihnachten #WissenToGo #Alltagstechnik

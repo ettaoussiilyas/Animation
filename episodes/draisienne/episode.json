@@ -1,0 +1,411 @@
+{
+  "duration": 66.5,
+  "macro": [
+    24,
+    48
+  ],
+  "story": {
+    "object": "Fahrrad",
+    "question": "Wie wird aus einem Laufrad ein sicheres, schnelles Fahrrad?",
+    "answer": "Pedale in der Mitte treiben ?ber eine Kette das Hinterrad an. Zwei gleich gro?e R?der und der Diamantrahmen halten den Schwerpunkt tief, die Gangschaltung passt die ?bersetzung an Berg und Ebene an.",
+    "proof": "Das fertige Sicherheitsfahrrad startet, bremst, steht stabil, schaltet am Berg in den leichten und in der Ebene in den schweren Gang ? bei gleichbleibender Trittfrequenz.",
+    "sources": [
+      "https://de.wikipedia.org/wiki/Laufmaschine",
+      "https://de.wikipedia.org/wiki/Penny-farthing",
+      "https://de.wikipedia.org/wiki/Kettenschaltung",
+      "https://en.wikipedia.org/wiki/Bicycle_drivetrain",
+      "https://en.wikipedia.org/wiki/Diamond_frame"
+    ],
+    "firstTest": "Ein Mensch geht zu Fu? ? rund f?nf Kilometer pro Stunde, nach f?nf Kilometern ist er ersch?pft. Ohne Pferd geht es kaum schneller.",
+    "steps": [
+      {
+        "part": "draisienne",
+        "problem": "Zu Fu? bist du langsam und nach f?nf Kilometern ersch?pft. Bergab bremst dich dein eigener Schritt nicht.",
+        "change": [
+          "Baue eine h?lzerne Laufmaschine mit zwei R?dern, Lenker und Sattel ? aber ohne Pedale."
+        ],
+        "retest": "Du st??t dich mit den F??en ab und rollst schneller als beim Gehen. Bergab fehlt aber jede Bremse, die F??e finden keinen Boden mehr.",
+        "times": [
+          3.5,
+          6.8,
+          12.0
+        ]
+      },
+      {
+        "part": "velocipede",
+        "problem": "Absto?en mit den F??en erm?det und begrenzt das Tempo. Dazu rollst du bergab unkontrolliert.",
+        "change": [
+          "Montiere Pedale direkt am gro?en Vorderrad ? ein Penny Farthing schafft pro Kurbelumdrehung viel mehr Weg."
+        ],
+        "retest": "Das Penny Farthing f?hrt schnell, doch der Schwerpunkt liegt hoch und vorne. Beim Bremsen fliegst du ?ber den Lenker ? ein Header-Sturz.",
+        "times": [
+          16.0,
+          20.5,
+          26.0
+        ]
+      },
+      {
+        "part": "safety_bicycle",
+        "problem": "Hoher, weit vorne liegender Schwerpunkt und Pedale am lenkenden Vorderrad machen den ?berschlag erst m?glich.",
+        "change": [
+          "Setze Pedale in die Mitte, eine Kette zum Hinterrad und zwei gleich gro?e R?der in einen tiefen Diamantrahmen."
+        ],
+        "retest": "Du startest, bremst und stehst sicher, der Diamantrahmen tr?gt die Kraft. Doch ein fester Gang ist am Berg zu schwer und in der Ebene zu leicht.",
+        "times": [
+          30.5,
+          34.3,
+          41.5
+        ]
+      },
+      {
+        "part": "derailleur",
+        "problem": "Mit einem einzigen Gang passt die ?bersetzung nie zu Berg und Ebene gleichzeitig.",
+        "change": [
+          "Baue hinten eine Kassette mit sieben Ritzeln und ein Schaltwerk ein, das die Kette auf den passenden Gang schiebt."
+        ],
+        "retest": "Am Berg schaltet das Schaltwerk auf ein gro?es Ritzel, in der Ebene auf ein kleines ? die Trittfrequenz bleibt optimal, und die Luftreifen schlucken Ersch?tterungen.",
+        "times": [
+          44.6,
+          48.6,
+          53.3
+        ]
+      }
+    ],
+    "finishedAt": 53.3,
+    "reveal": 56.0,
+    "return": 62.3,
+    "captionStyle": "karaoke",
+    "captions": [
+      [
+        0.0,
+        0.46,
+        "DU WILLST"
+      ],
+      [
+        0.46,
+        1.17,
+        "WEITER KOMMEN"
+      ],
+      [
+        1.17,
+        1.84,
+        "ALS ZU *FUSS*"
+      ],
+      [
+        1.84,
+        2.8,
+        "OHNE *PFERD*"
+      ],
+      [
+        2.8,
+        3.56,
+        "ZU FUSS"
+      ],
+      [
+        3.56,
+        4.5,
+        "*LANGSAM*"
+      ],
+      [
+        4.5,
+        5.66,
+        "F?NF KILOMETER"
+      ],
+      [
+        5.66,
+        6.7,
+        "*ANSTRENGEND*"
+      ],
+      [
+        6.7,
+        7.84,
+        "ERSTE *IDEE*"
+      ],
+      [
+        7.84,
+        8.86,
+        "ZWEI R?DER"
+      ],
+      [
+        8.86,
+        9.66,
+        "LENKER"
+      ],
+      [
+        9.66,
+        10.58,
+        "SATTEL"
+      ],
+      [
+        10.58,
+        12.26,
+        "ABER *KEINE PEDALE*"
+      ],
+      [
+        12.26,
+        13.05,
+        "DU ST?SST DICH"
+      ],
+      [
+        13.05,
+        14.36,
+        "MIT DEN F?SSEN *AB*"
+      ],
+      [
+        14.36,
+        15.44,
+        "ROLLST *SCHNELLER*"
+      ],
+      [
+        15.44,
+        16.08,
+        "ABER *BERGAB*"
+      ],
+      [
+        16.08,
+        17.1,
+        "KEINE *BREMSE*"
+      ],
+      [
+        17.1,
+        18.0,
+        "F?SSE FINDEN"
+      ],
+      [
+        18.0,
+        18.94,
+        "KEINEN *BODEN*"
+      ],
+      [
+        18.94,
+        19.69,
+        "PEDALE AM"
+      ],
+      [
+        19.69,
+        20.75,
+        "*VORDERRAD*"
+      ],
+      [
+        20.75,
+        21.9,
+        "GROSSES RAD"
+      ],
+      [
+        21.9,
+        22.8,
+        "MEHR *WEG*"
+      ],
+      [
+        22.8,
+        24.26,
+        "PRO UMDREHUNG"
+      ],
+      [
+        24.26,
+        25.22,
+        "PENNY FARTHING"
+      ],
+      [
+        25.22,
+        26.3,
+        "F?HRT *SCHNELL*"
+      ],
+      [
+        26.3,
+        27.46,
+        "DOCH *SCHWERPUNKT*"
+      ],
+      [
+        27.46,
+        28.94,
+        "HOCH UND *VORNE*"
+      ],
+      [
+        28.94,
+        29.7,
+        "*BREMST* DU"
+      ],
+      [
+        29.7,
+        30.54,
+        "FLIEGST DU"
+      ],
+      [
+        30.54,
+        31.52,
+        "?BER DEN *LENKER*"
+      ],
+      [
+        31.52,
+        32.52,
+        "*HEADER-STURZ*"
+      ],
+      [
+        32.52,
+        35.04,
+        "L?SUNG: *PEDALE* IN DIE MITTE"
+      ],
+      [
+        35.04,
+        36.1,
+        "KETTE TREIBT"
+      ],
+      [
+        36.1,
+        36.76,
+        "HINTERRAD AN"
+      ],
+      [
+        36.76,
+        37.74,
+        "BEIDE R?DER"
+      ],
+      [
+        37.74,
+        38.36,
+        "GLEICH *GROSS*"
+      ],
+      [
+        38.36,
+        39.66,
+        "TIEFER *SCHWERPUNKT*"
+      ],
+      [
+        39.66,
+        41.46,
+        "*DIAMANTRAHMEN* H?LT DIE *KRAFT*"
+      ],
+      [
+        41.46,
+        42.14,
+        "STARTEN"
+      ],
+      [
+        42.14,
+        42.78,
+        "BREMSEN"
+      ],
+      [
+        42.78,
+        43.52,
+        "STEHEN"
+      ],
+      [
+        43.52,
+        44.64,
+        "ALLES *SICHER*"
+      ],
+      [
+        44.64,
+        45.98,
+        "ABER: EIN *GANG*"
+      ],
+      [
+        45.98,
+        46.92,
+        "PASST NICHT"
+      ],
+      [
+        46.92,
+        48.08,
+        "F?R *BERG* UND *EBENE*"
+      ],
+      [
+        48.08,
+        49.3,
+        "*KASSETTE* HINTEN"
+      ],
+      [
+        49.3,
+        50.16,
+        "MIT VERSCHIEDENEN"
+      ],
+      [
+        50.16,
+        51.08,
+        "*RITZELN*"
+      ],
+      [
+        51.08,
+        52.1,
+        "*SCHALTWERK*"
+      ],
+      [
+        52.1,
+        52.62,
+        "SCHIEBT KETTE"
+      ],
+      [
+        52.62,
+        53.32,
+        "AUF *GANG*"
+      ],
+      [
+        53.32,
+        54.16,
+        "*BERG:*"
+      ],
+      [
+        54.16,
+        55.36,
+        "LEICHTER *GANG*"
+      ],
+      [
+        55.36,
+        56.12,
+        "*EBENE:*"
+      ],
+      [
+        56.12,
+        57.46,
+        "SCHWERER *GANG*"
+      ],
+      [
+        57.46,
+        58.34,
+        "*TRITTFREQUENZ*"
+      ],
+      [
+        58.34,
+        59.6,
+        "BLEIBT *OPTIMAL*"
+      ],
+      [
+        59.6,
+        60.36,
+        "*LUFTREIFEN*"
+      ],
+      [
+        60.36,
+        60.78,
+        "SCHLUCKEN"
+      ],
+      [
+        60.78,
+        62.0,
+        "*ERSCH?TTERUNGEN*"
+      ],
+      [
+        62.0,
+        63.22,
+        "*GESCHAFFT*"
+      ],
+      [
+        63.22,
+        64.56,
+        "DU HAST EIN *SICHERES*"
+      ],
+      [
+        64.56,
+        65.46,
+        "FAHRRAD GEBAUT"
+      ],
+      [
+        65.46,
+        66.5,
+        "FOLGE F?R *MEHR!*"
+      ]
+    ]
+  }
+}

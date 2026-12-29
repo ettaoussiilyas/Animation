@@ -1,0 +1,27 @@
+{
+  "music": { "style": "doc", "bpm": 96, "energy": 0.76, "fade": 1.8 },
+  "sfx": [
+    { "t": 0.2, "file": "assets/sfx/water_flow.wav", "gain": 0.28, "dur": 10.0 },
+    { "t": 3.5, "file": "assets/sfx/car_drive_away.wav", "gain": 0.36, "dur": 4.2 },
+    { "t": 7.8, "file": "assets/sfx/metal_stress.wav", "gain": 0.56 },
+    { "t": 8.6, "file": "assets/sfx/strong_bang.wav", "gain": 0.52 },
+    { "t": 9.8, "synth": "whoosh", "gain": 0.44 },
+    { "t": 10.6, "file": "assets/sfx/bolt_torque.wav", "gain": 0.55 },
+    { "t": 11.4, "file": "assets/sfx/metallic_snap.wav", "gain": 0.50 },
+    { "t": 14.8, "file": "assets/sfx/car_drive_away.wav", "gain": 0.36, "dur": 3.2 },
+    { "t": 17.2, "file": "assets/sfx/metal_stress.wav", "gain": 0.50 },
+    { "t": 19.8, "synth": "whoosh", "gain": 0.44 },
+    { "t": 21.0, "file": "assets/sfx/heavy_thud.wav", "gain": 0.58 },
+    { "t": 23.2, "file": "assets/sfx/cylinder_settle.wav", "gain": 0.50 },
+    { "t": 27.6, "file": "assets/sfx/metal_stress.wav", "gain": 0.52 },
+    { "t": 31.2, "synth": "whoosh", "gain": 0.44 },
+    { "t": 32.0, "file": "assets/sfx/heavy_thud.wav", "gain": 0.56 },
+    { "t": 35.0, "file": "assets/sfx/seal_click.wav", "gain": 0.52 },
+    { "t": 38.6, "file": "assets/sfx/compression_hiss.wav", "gain": 0.44, "dur": 3.0 },
+    { "t": 43.2, "synth": "whoosh", "gain": 0.44 },
+    { "t": 43.8, "file": "assets/sfx/metallic_snap.wav", "gain": 0.54 },
+    { "t": 46.8, "file": "assets/sfx/smooth_run.wav", "gain": 0.36, "dur": 4.0 },
+    { "t": 49.0, "file": "assets/sfx/car_drive_away.wav", "gain": 0.34, "dur": 4.0 },
+    { "t": 51.6, "synth": "ting", "gain": 0.60 }
+  ]
+}

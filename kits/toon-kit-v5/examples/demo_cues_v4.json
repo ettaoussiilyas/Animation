@@ -1,0 +1,4 @@
+{"music":{"style":"doc","bpm":76,"stop":280,"energy":0.8,"seed":4,"fade":1.5},
+ "wipes":[150],
+ "sfx":{"swoosh_up":[10],"impact":[150]},
+ "amb":{"wind":["0-150"],"night":["150-300"],"fire":["150-300"],"rain":["0-150"]}}

@@ -1,0 +1,93 @@
+{
+  "duration": 49.5,
+  "macro": [
+    20.0,
+    41.8
+  ],
+  "story": {
+    "object": "Bewohnbare Erde",
+    "question": "Warum drängt sich die Menschheit auf einem winzigen Teil der Erde?",
+    "answer": "71 % der Erde sind Ozeane und fast ein Drittel des Landes ist Eis, Wüste oder Hochgebirge; vom verbleibenden Fünftel geht rund die Hälfte an Landwirtschaft und über ein Drittel an Wälder, sodass Milliarden Menschen vor allem an flachen Küsten und Flusstälern auf etwa 1 % Stadtfläche leben.",
+    "proof": "Auf demselben 3D-Erdmodell lösen sich zuerst die 71 % Ozeane als blaue Wasserschale ab, sodass alle Menschensäulen auf 29 % Land dreimal höher wachsen; danach gleiten Eis- und Wüstenzonen weg, bis Felder, Wälder und helle Küsten-/Flussbänder das Ballen der Menschheit auf gut 1 % Stadtfläche sichtbar machen.",
+    "sources": [
+      "https://ourworldindata.org/global-land-for-agriculture",
+      "https://www.fao.org/faostat/",
+      "https://www.un.org/esa/sustdev/natlinfo/indicators/methodology_sheets/oceans_seas_coasts/pop_coastal_areas.pdf",
+      "https://pubmed.ncbi.nlm.nih.gov/9812948/"
+    ],
+    "firstTest": "Auf dem rotierenden 3D-Globus verteilen sich goldene Bevölkerungssäulen zunächst gleichmäßig über 100 % der Kugel – die Erde wirkt leer und geräumig.",
+    "steps": [
+      {
+        "part": "ozeane",
+        "problem": "Der ganze Planet wirkt groß, doch 71 % der Oberfläche bestehen aus nicht bewohnbarem Salzwasser.",
+        "change": [
+          "Löse die blaue Ozean-Schale als eigenes 71-%-Segment vom 3D-Globus und vom Oberflächenrelief ab."
+        ],
+        "retest": "Alle Bevölkerungssäulen rutschen auf die verbleibenden 29 % Festland zusammen und schießen über dreimal höher.",
+        "times": [
+          10.4,
+          12.6,
+          18.8
+        ]
+      },
+      {
+        "part": "eis_wueste",
+        "problem": "Selbst auf den 29 % Festland sind riesige Gürtel durch Gletscher, heiße Wüsten und Hochgebirge kaum bewohnbar.",
+        "change": [
+          "Schiebe die vereisten Pole, Sandwüsten und steilen Felsketten als ungenutztes Drittel der Landmasse aus dem bewohnbaren Relief heraus."
+        ],
+        "retest": "Nur noch rund ein Fünftel der gesamten Erdoberfläche bleibt grün – die goldenen Säulen türmen sich noch dichter.",
+        "times": [
+          20.2,
+          22.8,
+          29.8
+        ]
+      },
+      {
+        "part": "fluesse_kuesten",
+        "problem": "Auch dieses verbliebene Fünftel teilen wir uns mit riesigen Anbauflächen für Nahrung und mit Wäldern.",
+        "change": [
+          "Teile die bewohnbare Plattform sichtbar in Ackerland (~48 %), Wald (~37 %) sowie beleuchtete Fluss- und Küstenstreifen mit Städten."
+        ],
+        "retest": "Fast die Hälfte trägt Felder, über ein Drittel Bäume – und Milliarden ballen sich entlang flacher Küsten und Flusstäler auf gut einem Prozent Stadtfläche.",
+        "times": [
+          30.4,
+          32.0,
+          41.4
+        ]
+      }
+    ],
+    "finishedAt": 40.6,
+    "reveal": 42.6,
+    "return": 46.8,
+    "captionStyle": "karaoke",
+    "captionTheme": "wissenssnack",
+    "captions": [
+      [0.13, 1.91, "DEIN *WISSENSSNACK* FÜR HEUTE:"],
+      [1.93, 3.47, "WARUM *QUETSCHT* SICH"],
+      [3.51, 5.29, "DIE *MENSCHHEIT*"],
+      [5.35, 6.85, "AUF *WINZIGEN* RAUM?"],
+      [6.89, 8.57, "GLOBUS *RIESIG* –"],
+      [8.61, 10.55, "ODER ETWA *NICHT?*"],
+      [10.63, 13.27, "*71%* SALZIGE *OZEANE.*"],
+      [13.29, 14.55, "WASSER *ABZIEHEN,*"],
+      [14.57, 16.73, "BLEIBEN *29%* LAND."],
+      [16.75, 19.25, "ÜBER *DREIMAL* ENGER!"],
+      [19.67, 21.71, "FAST EIN *DRITTEL*"],
+      [21.77, 24.52, "*EIS, WÜSTE*"],
+      [24.56, 26.26, "ODER *GEBIRGE.*"],
+      [26.28, 28.20, "NUR EIN *FÜNFTEL*"],
+      [28.22, 30.42, "DER *GANZEN* ERDE!"],
+      [30.44, 32.34, "FAST DIE *HÄLFTE*"],
+      [32.38, 33.72, "*LANDWIRTSCHAFT.*"],
+      [33.74, 35.30, "ÜBER 1/3 *WALD.*"],
+      [35.32, 37.98, "MILLIARDEN AN *KÜSTEN*"],
+      [38.04, 39.75, "UND *FLÜSSEN.*"],
+      [39.79, 41.81, "GUT *1%* STADTFLÄCHE!"],
+      [41.85, 44.31, "DER REST *LEER:*"],
+      [44.37, 46.59, "WASSER, EIS & *ÄCKER.*"],
+      [46.61, 48.00, "MEHR *FUTTER* FÜRS HIRN?"],
+      [48.01, 49.20, "DANN *FOLG* UNS!"]
+    ]
+  }
+}

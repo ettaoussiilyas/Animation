@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Lichterkette — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #070b14; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createStudioLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { findOverlaps } from '/factory/render/threejs/kit/physics/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+/** Deterministic analytic integral of electrical particle flow progress along the series wire (67.20s real VO)! */
+function getFlowOffset(t) {
+  let pos = 0;
+  const steps = 190;
+  const dt = t / steps;
+  for (let i = 0; i < steps; i++) {
+    const s = (i + 0.5) * dt;
+    // Active flow windows: 0..2.8s (Hook), 12.8..20.2s (Stage 1 series test), 24.2..38.8s (Stage 2 intact), 45.8..67.2s (Stage 3+ bypass!)
+    let speed = 0;
+    if (s < 2.8) speed = 1.0;
+    else if (s >= 12.8 && s < 20.2) speed = 1.1;
+    else if (s >= 24.2 && s < 38.8) speed = 1.1;
+    else if (s >= 45.8) speed = 1.35 + smooth(s, 52.6, 55.0) * 0.35;
+    pos += speed * dt;
+  }
+  return pos;
+}
+
+async function loadWoodPBR(loader) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/brown_planks_09/brown_planks_09_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+/** Helical tungsten coil segment spanning x0..x1 at height y */
+function buildCoilMesh(x0, x1, y, turns, radius, mat) {
+  const pts = [];
+  const N = 40;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const x = THREE.MathUtils.lerp(x0, x1, u);
+    const env = Math.sin(u * Math.PI);
+    const a = u * turns * Math.PI * 2;
+    pts.push(new THREE.Vector3(x, y + Math.sin(a) * radius * env, Math.cos(a) * radius * env));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, 44, 0.0085, 7, false), mat);
+}
+
+function makeSoftGlowTexture(rgbStr = '255, 196, 60') {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0.0, `rgba(${rgbStr}, 0.85)`);
+  grad.addColorStop(0.35, `rgba(${rgbStr}, 0.35)`);
+  grad.addColorStop(1.0, `rgba(${rgbStr}, 0.0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createFlowArrow(colorHex, len = 0.22) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 2.2,
+    roughness: 0.25,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, len * 0.65, 8), mat);
+  shaft.position.y = len * 0.325;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.032, len * 0.35, 10), mat);
+  tip.position.y = len * 0.82;
+  g.add(shaft, tip);
+  return g;
+}
+
+createScene({
+  name: 'lichterkette',
+  light: createStudioLighting,
+  hdri: '/assets/hdri/studio_small_09_1k.hdr',
+  envIntensity: 0.24,
+  background: 0x070b14,
+  exposure: 0.90,
+  postprocessing: { bloom: { threshold: 1.75, strength: 0.16, radius: 0.35 } },
+  async build({ scene, lights, parts, sequence }) {
+    if (lights?.key) lights.key.intensity *= 0.82;
+    if (lights?.fill) lights.fill.intensity *= 0.62;
+
+    const texLoader = new THREE.TextureLoader();
+    const [
+      woodPBR,
+      cadRes,
+      treeRes,
+      bulbRes,
+    ] = await Promise.all([
+      loadWoodPBR(texLoader),
+      loadModel('./models/bulb_parts.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/decorated-christmas-tree/decorated-christmas-tree.glb', { targetHeight: 3.45, groundY: 0 }),
+      loadModel('/assets/models/christmas-light-bulb/christmas-light-bulb.glb', { targetHeight: 0.62, groundY: 0 }),
+    ]);
+
+    const getCAD = (name) => {
+      const m = cadRes.group.getObjectByName(name);
+      return m ? m.clone() : new THREE.Group();
+    };
+
+    // 1. Dark Cozy Living-Room Tabletop & Background Decorated Christmas Tree
+    const table = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 0.30, 14),
+      new THREE.MeshStandardMaterial({ color: 0x3b2416, map: woodPBR.map, normalMap: woodPBR.normalMap, roughness: 0.72 })
+    );
+    table.position.set(0, -0.15, 0);
+    table.receiveShadow = true;
+    scene.add(table);
+
+    const tree = treeRes.group.clone();
+    tree.position.set(0.15, 0, -2.55);
+    tree.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    scene.add(tree);
+
+    // 18 String Light Bulbs draped around the background Christmas Tree (toggle on/off/bright with circuit!)
+    const treeGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xff9f1c,
+      emissiveIntensity: 2.2,
+      roughness: 0.25,
+    });
+    const treeBulbs = [];
+    for (let i = 0; i < 18; i++) {
+      const u = i / 17;
+      const y = 0.55 + u * 2.45;
+      const r = THREE.MathUtils.lerp(1.05, 0.22, u);
+      const a = u * Math.PI * 6.2 - 0.6;
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), treeGlowMat);
+      b.position.set(0.15 + Math.cos(a) * r, y, -2.55 + Math.sin(a) * r);
+      scene.add(b);
+      treeBulbs.push(b);
+    }
+
+    const treeWarmLight = new THREE.PointLight(0xffa733, 2.4, 7.0, 1.4);
+    treeWarmLight.position.set(0.15, 1.85, -1.65);
+    scene.add(treeWarmLight);
+
+    // 2. Foreground Series String Wire ("Reihenschaltung") connecting Bulbs #1 -> #2 (Hero) -> #3 -> #4!
+    const wirePts = [
+      new THREE.Vector3(-1.95, 0.92, -0.25),
+      new THREE.Vector3(-0.82, 0.85, 0.0),  // Bulb #1 (100% inside 9:16 portrait frame!)
+      new THREE.Vector3(0.0, 0.88, 0.22),   // Hero Cutaway Bulb #2
+      new THREE.Vector3(0.82, 0.85, 0.0),   // Bulb #3 (100% inside 9:16 portrait frame!)
+      new THREE.Vector3(1.65, 0.94, -0.25), // Bulb #4
+    ];
+    const wireCurve = new THREE.CatmullRomCurve3(wirePts);
+    const seriesWire = new THREE.Mesh(
+      new THREE.TubeGeometry(wireCurve, 64, 0.024, 8, false),
+      new THREE.MeshStandardMaterial({ color: 0x0f3d21, roughness: 0.62, metalness: 0.08 })
+    );
+    scene.add(seriesWire);
+
+    // 3. Neighboring CC0 Bulbs #1, #3, #4 (compactly framed so Bulbs #1, #2, #3 sit cleanly inside 9:16 portrait!)
+    const neighborPositions = [
+      new THREE.Vector3(-0.82, 0.85, 0.0),
+      new THREE.Vector3(0.82, 0.85, 0.0),
+      new THREE.Vector3(1.65, 0.94, -0.25),
+    ];
+    const neighborBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xff9f1c,
+      emissiveIntensity: 2.2,
+      roughness: 0.22,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const neighborGlowHalos = [];
+    const softAmberTex = makeSoftGlowTexture('255, 185, 50');
+    for (const pos of neighborPositions) {
+      const nb = bulbRes.group.clone();
+      nb.position.copy(pos);
+      nb.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      scene.add(nb);
+
+      const coreGlow = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), neighborBulbMat);
+      coreGlow.position.set(pos.x, pos.y + 0.35, pos.z);
+      scene.add(coreGlow);
+
+      const overHalo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: softAmberTex,
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      overHalo.scale.setScalar(0.68);
+      overHalo.position.set(pos.x, pos.y + 0.36, pos.z + 0.05);
+      scene.add(overHalo);
+      neighborGlowHalos.push(overHalo);
+    }
+
+    // 4. Hero Cutaway Bulb #2 at (0.0, 0.88, 0.22), scaled 0.98x so all 3 foreground bulbs frame cleanly!
+    const heroBulbGroup = new THREE.Group();
+    heroBulbGroup.position.set(0.0, 0.88, 0.22);
+    heroBulbGroup.scale.setScalar(0.98);
+    scene.add(heroBulbGroup);
+
+    const sock = getCAD('bulb_socket');
+    sock.material = new THREE.MeshStandardMaterial({ color: 0x0b4221, roughness: 0.52, metalness: 0.08 });
+    const stem = getCAD('glass_pinch_stem');
+    stem.material = new THREE.MeshPhysicalMaterial({
+      color: 0xcfe8ff, roughness: 0.08, metalness: 0.02, transparent: true, opacity: 0.28, depthWrite: false,
+    });
+    const dome = getCAD('cutaway_glass_dome');
+    dome.material = new THREE.MeshPhysicalMaterial({
+      color: 0xdbeafe, roughness: 0.04, metalness: 0.02, clearcoat: 0.8, envMapIntensity: 0.45,
+      transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xd99b52, metalness: 0.88, roughness: 0.24 });
+    const postL = getCAD('lead_post'); postL.material = postMat; postL.position.set(-0.11, 0.42, 0);
+    const postR = getCAD('lead_post'); postR.material = postMat; postR.position.set(0.11, 0.42, 0);
+    heroBulbGroup.add(sock, stem, dome, postL, postR);
+
+    // Top Coiled Tungsten Filament ("Glühfaden") split into Left + Right halves so it literally snaps open!
+    const filamentMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3b0,
+      emissive: 0xff9f1c,
+      emissiveIntensity: 2.6,
+      roughness: 0.30,
+    });
+    const filamentL = buildCoilMesh(-0.11, 0.0, 1.24, 5, 0.024, filamentMat);
+    const filamentR = buildCoilMesh(0.0, 0.11, 1.24, 5, 0.024, filamentMat);
+    heroBulbGroup.add(filamentL, filamentR);
+
+    // Subtle PointLight pop & cyan arc flash (NO opaque white sphere covering the filament/arc!)
+    const bulbFlashLight = new THREE.PointLight(0xffaa33, 0.0, 2.5, 1.5);
+    bulbFlashLight.position.set(0, 1.15, 0.25);
+    heroBulbGroup.add(bulbFlashLight);
+
+    // 5. Step 1 (gluehfaden_reihe): Animated Series-Circuit Current Spheres + Directional Flow Arrows!
+    const flowGroup = new THREE.Group();
+    scene.add(flowGroup);
+    const flowParticles = [];
+    const flowMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xffaa00,
+      emissiveIntensity: 2.4,
+      roughness: 0.2,
+    });
+    for (let i = 0; i < 24; i++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), flowMat);
+      flowGroup.add(p);
+      flowParticles.push(p);
+    }
+
+    const reiheGuideRoot = new THREE.Group();
+    const seriesArrows = [];
+    for (const u of [0.22, 0.48, 0.74]) {
+      const a = createFlowArrow(0xfacc15, 0.26);
+      const pt = wireCurve.getPoint(u);
+      const tan = wireCurve.getTangent(u).normalize();
+      a.position.set(pt.x, pt.y + 0.12, pt.z + 0.05);
+      a.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+      reiheGuideRoot.add(a);
+      seriesArrows.push(a);
+    }
+    scene.add(reiheGuideRoot);
+    parts.gluehfaden_reihe = { node: reiheGuideRoot, from: [0, 0.35, 0], turn: 0.0 };
+
+    // 6. Step 2 (shunt_draht): Wrapped Shunt Wire ("Zusatzdraht") + Dark Oxide Sleeves ("Isolierschicht")!
+    const shuntRoot = new THREE.Group();
+    heroBulbGroup.add(shuntRoot);
+
+    const shuntMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0,
+      metalness: 0.85,
+      roughness: 0.26,
+    });
+    const shuntWire = getCAD('shunt_wire');
+    shuntWire.material = shuntMat;
+    shuntWire.position.set(0, 0.84, 0);
+
+    const oxideMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1b24,
+      emissive: 0x000000,
+      roughness: 0.82,
+      metalness: 0.12,
+    });
+    const oxideL = getCAD('oxide_sleeve');
+    oxideL.material = oxideMat;
+    oxideL.position.set(-0.11, 0.805, 0);
+    const oxideR = getCAD('oxide_sleeve');
+    oxideR.material = oxideMat;
+    oxideR.position.set(0.11, 0.805, 0);
+
+    shuntRoot.add(shuntWire, oxideL, oxideR);
+    parts.shunt_draht = { node: shuntRoot, from: [0, 0, 0.28], turn: 0.0 };
+
+    // 7. Step 3 (durchschlag): 230V Electric Arc Spark + Melted Weld Spots + Shunt Bypass Current Spheres!
+    const durchschlagRoot = new THREE.Group();
+    heroBulbGroup.add(durchschlagRoot);
+
+    // Jagged Cyan-White 230V Arc Lightning bolt across oxide junction!
+    const arcPts = [
+      new THREE.Vector3(-0.13, 0.89, 0.04),
+      new THREE.Vector3(-0.07, 0.82, 0.05),
+      new THREE.Vector3(0.0, 0.90, 0.03),
+      new THREE.Vector3(0.06, 0.81, 0.05),
+      new THREE.Vector3(0.13, 0.87, 0.04),
+    ];
+    const arcMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.45,
+    });
+    const arcBolt = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arcPts), 24, 0.009, 6, false), arcMat);
+
+    // Glowing welded contact beads at ±0.11 posts after oxide melts
+    const weldMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xff6b00,
+      emissiveIntensity: 2.6,
+    });
+    const weldL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), weldMat);
+    weldL.position.set(-0.11, 0.84, 0);
+    const weldR = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), weldMat);
+    weldR.position.set(0.11, 0.84, 0);
+
+    // Internal bulb current particles routing along either top filament OR lower welded shunt!
+    const innerParticles = [];
+    for (let i = 0; i < 10; i++) {
+      const ip = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), flowMat);
+      heroBulbGroup.add(ip);
+      innerParticles.push(ip);
+    }
+
+    durchschlagRoot.add(arcBolt, weldL, weldR);
+    parts.durchschlag = { node: durchschlagRoot, from: [0, 0, 0.18], turn: 0.0 };
+
+    // 8. Step 4a (ueberlast_warnung): Soft Feathered Glow Halos + Warm Point Lights on Surviving Bulbs #1 & #3!
+    const ueberlastRoot = new THREE.Group();
+    const warnSpriteL = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: softAmberTex,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    warnSpriteL.scale.setScalar(0.85);
+    warnSpriteL.position.set(-0.82, 1.18, 0.05);
+    const warnSpriteR = warnSpriteL.clone();
+    warnSpriteR.position.set(0.82, 1.18, 0.05);
+    const warnLightL = new THREE.PointLight(0xffb703, 1.4, 2.2, 1.6);
+    warnLightL.position.set(-0.82, 1.18, 0.25);
+    const warnLightR = new THREE.PointLight(0xffb703, 1.4, 2.2, 1.6);
+    warnLightR.position.set(0.82, 1.18, 0.25);
+    ueberlastRoot.add(warnSpriteL, warnSpriteR, warnLightL, warnLightR);
+    scene.add(ueberlastRoot);
+    parts.ueberlast_warnung = { node: ueberlastRoot, from: [0, 0.25, 0], turn: 0.0 };
+
+    const overlaps = findOverlaps({ sock, stem }, 0.02);
+    if (overlaps.length) console.warn('Check overlaps:', JSON.stringify(overlaps));
+
+    // Multi-Shot Camera Sequence synced cleanly to real 67.20s German voiceover!
+    const camMove = sequence([
+      // 0-3.6s Hook: Cozy room facing glowing tree -> snaps toward Bulb #2 right as it pops ("BRENNT DURCH")!
+      { t: 0.0, hold: 1.0, pos: [0.0, 1.85, 5.25], lookAt: [0.05, 1.55, -0.5] },
+      { t: 1.1, hold: 2.5, pos: [0.0, 1.78, 4.45], lookAt: [0.0, 1.55, -0.3], shake: 0.025 },
+      // 4.0-12.5s Stage 0: Series view showing dark dead chain + snapped filament gap ("DER STROM STEHT")!
+      { t: 4.0, hold: 8.3, pos: [0.0, 1.58, 3.85], lookAt: [0.0, 1.32, 0.0] },
+      // 12.7-24.0s Stage 1: Series circuit flow across Bulbs #1 -> #2 -> #3 ("GLÜHFADEN ... REISST")!
+      { t: 12.7, hold: 11.1, pos: [0.0, 1.55, 4.85], lookAt: [0.0, 1.28, 0.0] },
+      // 24.4-38.4s Stage 2: Tight macro cutaway inside Bulb #2 ("ZUSATZDRAHT ... ISOLIERSCHICHT")!
+      { t: 24.4, hold: 13.8, pos: [0.0, 1.86, 1.48], lookAt: [0.0, 1.78, 0.22] },
+      // 38.8-51.4s Stage 3 AHA: Macro on lower shunt coil + 230V cyan arc piercing Isolierschicht!
+      { t: 38.8, hold: 12.4, pos: [0.0, 1.74, 1.32], lookAt: [0.0, 1.72, 0.22], shake: 0.018 },
+      // 51.8-59.6s Stage 4a: Pull out showing surviving bulbs #1 & #3 hotter around dark dead Bulb #2!
+      { t: 51.8, hold: 7.6, pos: [0.0, 1.55, 4.95], lookAt: [0.0, 1.28, 0.0] },
+      // 60.0-67.20s Stage 4b Finale: Cozy tree glowing warmly + bypass streamline -> loop to opening!
+      { t: 60.0, hold: 4.6, pos: [0.05, 1.95, 5.55], lookAt: [0.05, 1.60, -0.5] },
+      { t: 64.8, hold: 2.4, pos: [0.0, 1.85, 5.25], lookAt: [0.05, 1.55, -0.5] },
+    ]);
+
+    return (time) => {
+      camMove(time);
+
+      // Determine Live Circuit & Filament State at real voiceover timestamps!
+      const hookPop = time >= 2.0 && time <= 3.0;
+      const hookDark = time > 3.0 && time < 12.8;
+      const stage1Snap = time >= 20.2 && time < 24.2;
+      const stage3Burn = time >= 38.8 && time < 45.8;
+
+      const filamentBroken = (time >= 3.0 && time < 12.8) || (time >= 20.2 && time < 24.2) || time >= 38.8;
+      const shuntWelded = time >= 45.8;
+      const circuitLit = !hookDark && !stage1Snap && !stage3Burn;
+      const bulb2Lit = circuitLit && !filamentBroken;
+
+      // Over-voltage boost after Stage 4a begins ("MEHR SPANNUNG" 52.6s+)
+      const overBoost = smooth(time, 52.6, 55.0);
+      const bulbPower = !circuitLit ? 0.0 : (hookPop ? 1.8 : 1.0 + overBoost * 0.65);
+
+      // Darken studio key/fill + background slightly during Stage 3 230V arc breakdown (39.0..50.5s) for sharp contrast!
+      const arcDim = smooth(time, 39.2, 41.2) * (1 - smooth(time, 49.0, 51.2));
+      if (lights?.key) lights.key.intensity = (1.0 - arcDim * 0.58) * 2.4;
+      if (lights?.fill) lights.fill.intensity = (1.0 - arcDim * 0.65) * 0.9;
+      scene.environmentIntensity = 0.24 * (1 - arcDim * 0.65);
+
+      // Tree Lights + Neighbor Series Bulbs brightness
+      treeGlowMat.emissiveIntensity = bulbPower * 2.2;
+      treeWarmLight.intensity = bulbPower * 2.4 * (1 - arcDim * 0.55);
+      neighborBulbMat.emissiveIntensity = bulbPower * 2.3;
+      neighborGlowHalos.forEach((h, idx) => {
+        const showH = circuitLit && (overBoost > 0.05 || hookPop);
+        h.visible = showH;
+        h.material.opacity = hookPop ? 0.55 : overBoost * (0.65 + Math.sin(time * 8 + idx) * 0.08);
+        h.scale.setScalar(0.68 + overBoost * 0.25);
+      });
+
+      // Bulb #2 Flash Light (gentle warm pop OR controlled cyan 230V arc flash without overexposure!)
+      const arcFlash = smooth(time, 42.4, 44.0) * (1 - smooth(time, 45.8, 47.2));
+      bulbFlashLight.intensity = hookPop ? 0.9 : arcFlash * 0.30;
+      bulbFlashLight.color.setHex(hookPop ? 0xffd166 : 0x0ea5e9);
+      bulbFlashLight.position.y = hookPop ? 1.24 : 0.84;
+
+      // Top Tungsten Filament: snapped halves separate visibly when broken!
+      const gap = filamentBroken ? 0.032 : 0.0;
+      filamentL.position.x = -gap;
+      filamentL.rotation.z = filamentBroken ? -0.18 : 0.0;
+      filamentR.position.x = gap;
+      filamentR.rotation.z = filamentBroken ? 0.18 : 0.0;
+      filamentMat.emissiveIntensity = bulb2Lit ? (hookPop ? 3.8 : 2.8) : 0.0;
+
+      // Lower Shunt Oxide Sleeve melts away during 230V arc breakdown (43.2..46.8s)!
+      const oxideMelt = 1 - smooth(time, 43.2, 46.8);
+      oxideL.scale.setScalar(Math.max(0.01, oxideMelt));
+      oxideR.scale.setScalar(Math.max(0.01, oxideMelt));
+      oxideL.visible = oxideMelt > 0.03;
+      oxideR.visible = oxideMelt > 0.03;
+
+      shuntMat.emissive.setHex(shuntWelded ? 0xff7b00 : 0x000000);
+      shuntMat.emissiveIntensity = shuntWelded ? 1.8 : 0.0;
+
+      arcBolt.visible = time >= 42.6 && time <= 46.8;
+      weldL.visible = shuntWelded;
+      weldR.visible = shuntWelded;
+
+      // Series Current Particles along green wire
+      const flowOff = getFlowOffset(time);
+      flowParticles.forEach((p, idx) => {
+        const u = ((idx / flowParticles.length) + flowOff * 0.18) % 1;
+        const pt = wireCurve.getPoint(u);
+        p.position.set(pt.x, pt.y + 0.02, pt.z + 0.02);
+        p.visible = time < 3.0 || time >= 12.2;
+      });
+      flowMat.emissiveIntensity = circuitLit ? 2.6 : 0.25;
+
+      // Internal Bulb #2 Current Particles (top filament when lit, OR welded lower shunt when bypassed!)
+      innerParticles.forEach((ip, idx) => {
+        const showIn = time >= 13.0 && circuitLit;
+        ip.visible = showIn;
+        if (!showIn) return;
+        const ph = (flowOff * 0.9 + idx / innerParticles.length) % 1;
+        const routeY = shuntWelded ? 0.84 : 1.24;
+        if (ph < 0.3) {
+          const s = ph / 0.3;
+          ip.position.set(-0.11, THREE.MathUtils.lerp(0.45, routeY, s), 0.025);
+        } else if (ph < 0.7) {
+          const s = (ph - 0.3) / 0.4;
+          ip.position.set(THREE.MathUtils.lerp(-0.11, 0.11, s), routeY, 0.025);
+        } else {
+          const s = (ph - 0.7) / 0.3;
+          ip.position.set(0.11, THREE.MathUtils.lerp(routeY, 0.45, s), 0.025);
+        }
+      });
+    };
+  },
+});
+</script>
+</body>
+</html>

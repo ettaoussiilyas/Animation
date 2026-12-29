@@ -1,0 +1,536 @@
+{
+  "version": 1,
+  "snapshotAt": "2026-12-29T10:00:40.181Z",
+  "scannedAt": "2026-12-29T10:00:40.181Z",
+  "entries": [
+    {
+      "slug": "bewohnbare_erde",
+      "title": "Bewohnbare Erde",
+      "question": "Warum drängt sich die Menschheit auf einem winzigen Teil der Erde?",
+      "duration": 49.5,
+      "source": "episodes/bewohnbare_erde",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_03/02_bewohnbare_erde",
+          "state": "files-present",
+          "ageDays": 0,
+          "bytes": 45241829
+        }
+      ],
+      "publication": null,
+      "aliases": []
+    },
+    {
+      "slug": "draisienne",
+      "title": "Fahrrad",
+      "question": "Wie wird aus einem Laufrad ein sicheres, schnelles Fahrrad?",
+      "duration": 66.5,
+      "source": "episodes/draisienne",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_01/06_draisienne",
+          "state": "files-present",
+          "ageDays": 6,
+          "bytes": 13536940
+        }
+      ],
+      "publication": null,
+      "aliases": [
+        "vélo",
+        "bicyclette",
+        "Fahrrad"
+      ]
+    },
+    {
+      "slug": "fischerboot",
+      "title": "Fischerboot",
+      "question": "Wie baut man ein kleines Fischerboot, das im Meer nicht kentert?",
+      "duration": 54.24,
+      "source": "episodes/fischerboot",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_01/02_fischerboot",
+          "state": "files-present",
+          "ageDays": 7,
+          "bytes": 89933157
+        },
+        {
+          "path": "export/sprint_01/05_fischerboot",
+          "state": "files-present",
+          "ageDays": 6,
+          "bytes": 90648482
+        }
+      ],
+      "publication": null,
+      "aliases": [
+        "bateau de pêche",
+        "fishing boat"
+      ]
+    },
+    {
+      "slug": "fischwehr",
+      "title": "Fischwehr",
+      "question": "Wie haben Menschen vor 5.000 Jahren ohne Netze und Boote automatisch hunderte Fische gefangen?",
+      "duration": 44.81,
+      "source": "episodes/fischwehr",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_02/06_fischwehr",
+          "state": "files-present",
+          "ageDays": 3,
+          "bytes": 54868034
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram",
+          "YouTube"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Insights rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "piège à poissons",
+        "piège poissons",
+        "fish trap",
+        "Fischfang"
+      ]
+    },
+    {
+      "slug": "haengebruecke",
+      "title": "Hängebrücke",
+      "question": "Wie hält eine Hängebrücke voller Autos über tiefem Wasser ganz ohne Pfeiler in der Mitte?",
+      "duration": 55.77,
+      "source": "episodes/haengebruecke",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_02/01_haengebruecke",
+          "state": "files-present",
+          "ageDays": 5,
+          "bytes": 51477436
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "pont",
+        "pont suspendu",
+        "Hängebrücke",
+        "bridge"
+      ]
+    },
+    {
+      "slug": "iglu",
+      "title": "Iglu",
+      "question": "Wie überlebst du bei minus zwanzig Grad im Schneesturm ganz ohne Holz?",
+      "duration": 55.68,
+      "source": "episodes/iglu",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_02/02_iglu",
+          "state": "files-present",
+          "ageDays": 5,
+          "bytes": 36077747
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "abri froid",
+        "igloo"
+      ]
+    },
+    {
+      "slug": "kaelte_feuerstarter",
+      "title": "Winter-Grillfeuer bei -10 Grad",
+      "question": "Wie machst du bei minus zehn Grad im tiefen Schnee ein heißes Grillfeuer ohne Feuerzeug?",
+      "duration": 69.29,
+      "source": "episodes/kaelte_feuerstarter",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_01/04_kaelte_feuerstarter",
+          "state": "files-present",
+          "ageDays": 6,
+          "bytes": 42304870
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "grill neige",
+        "feu neige",
+        "grill hiver"
+      ]
+    },
+    {
+      "slug": "koerper_fakten",
+      "title": "Der menschliche Körper im Schnellcheck (Ohr, Haut, Zunge & Gehirn)",
+      "question": "Wie viel erstaunliche Mini-Technik steckt in deinem eigenen Körper?",
+      "duration": 36.6,
+      "source": "episodes/koerper_fakten",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_03/04_koerper_fakten",
+          "state": "files-present",
+          "ageDays": 0,
+          "bytes": 27277508
+        }
+      ],
+      "publication": null,
+      "aliases": []
+    },
+    {
+      "slug": "lichterkette",
+      "title": "Lichterkette",
+      "question": "Warum leuchtet deine ganze Lichterkette weiter, obwohl eine Birne durchgebrannt ist?",
+      "duration": 67.2,
+      "source": "episodes/lichterkette",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_02/04_lichterkette",
+          "state": "files-present",
+          "ageDays": 5,
+          "bytes": 32909946
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram",
+          "YouTube"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Insights rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "guirlande",
+        "guirlande Noël",
+        "Christmas lights"
+      ]
+    },
+    {
+      "slug": "popcorn_explosion",
+      "title": "Popcorn-Maiskorn",
+      "question": "Warum explodiert ein kleines Maiskorn in der Pfanne?",
+      "duration": 50.6,
+      "source": "episodes/popcorn_explosion",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_03/03_popcorn_explosion",
+          "state": "files-present",
+          "ageDays": 0,
+          "bytes": 21731196
+        }
+      ],
+      "publication": null,
+      "aliases": []
+    },
+    {
+      "slug": "thermoskanne",
+      "title": "Thermoskanne",
+      "question": "Wie hält eine Thermoskanne deinen Kaffee zwölf Stunden lang heiß – ganz ohne Strom?",
+      "duration": 57.96,
+      "source": "episodes/thermoskanne",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_02/05_thermoskanne",
+          "state": "files-present",
+          "ageDays": 3,
+          "bytes": 33837350
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram",
+          "YouTube"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Insights rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "thermos",
+        "bouteille isotherme",
+        "Isolierflasche",
+        "boisson chaude"
+      ]
+    },
+    {
+      "slug": "tuerschliesser",
+      "title": "Türschließer",
+      "question": "Wie geht eine Tür ganz von allein zu, ohne dass sie zuknallt?",
+      "duration": 58.5,
+      "source": "episodes/tuerschliesser",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_03/01_tuerschliesser",
+          "state": "files-present",
+          "ageDays": 0,
+          "bytes": 42374359
+        }
+      ],
+      "publication": null,
+      "aliases": []
+    },
+    {
+      "slug": "unterwassertunnel",
+      "title": "Senktunnel",
+      "question": "Wie baut man eine trockene Straße mitten durch tiefes Meer?",
+      "duration": 60.5,
+      "source": "episodes/unterwassertunnel",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_01/01_unterwassertunnel",
+          "state": "files-present",
+          "ageDays": 7,
+          "bytes": 72578504
+        }
+      ],
+      "publication": null,
+      "aliases": [
+        "tunnel sous-marin",
+        "tunnel sous l’eau",
+        "underwater tunnel"
+      ]
+    },
+    {
+      "slug": "wasserfilter",
+      "title": "Outdoor-Wasserfilter",
+      "question": "Wie baust du mitten in der Natur aus schlammigem Flusswasser sauberes Trinkwasser?",
+      "duration": 57.4,
+      "source": "episodes/wasserfilter",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_01/03_wasserfilter",
+          "state": "files-present",
+          "ageDays": 6,
+          "bytes": 51629580
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "eau forêt",
+        "eau en forêt",
+        "filtre à eau",
+        "water filter"
+      ]
+    },
+    {
+      "slug": "weihnachtspyramide",
+      "title": "Weihnachtspyramide",
+      "question": "Wie dreht sich eine Weihnachtspyramide die ganze Nacht ganz ohne Motor und ohne Strom?",
+      "duration": 60.46,
+      "source": "episodes/weihnachtspyramide",
+      "sourceState": "inputs-present",
+      "exports": [
+        {
+          "path": "export/sprint_02/03_weihnachtspyramide",
+          "state": "files-present",
+          "ageDays": 5,
+          "bytes": 48716726
+        }
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      },
+      "aliases": [
+        "pyramide",
+        "pyramide Noël"
+      ]
+    }
+  ],
+  "observations": {
+    "fischwehr": {
+      "aliases": [
+        "piège à poissons",
+        "piège poissons",
+        "fish trap",
+        "Fischfang"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram",
+          "YouTube"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Insights rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "thermoskanne": {
+      "aliases": [
+        "thermos",
+        "bouteille isotherme",
+        "Isolierflasche",
+        "boisson chaude"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram",
+          "YouTube"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Insights rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "haengebruecke": {
+      "aliases": [
+        "pont",
+        "pont suspendu",
+        "Hängebrücke",
+        "bridge"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "wasserfilter": {
+      "aliases": [
+        "eau forêt",
+        "eau en forêt",
+        "filtre à eau",
+        "water filter"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "kaelte_feuerstarter": {
+      "aliases": [
+        "grill neige",
+        "feu neige",
+        "grill hiver"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "iglu": {
+      "aliases": [
+        "abri froid",
+        "igloo"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "lichterkette": {
+      "aliases": [
+        "guirlande",
+        "guirlande Noël",
+        "Christmas lights"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram",
+          "YouTube"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Insights rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "weihnachtspyramide": {
+      "aliases": [
+        "pyramide",
+        "pyramide Noël"
+      ],
+      "publication": {
+        "platforms": [
+          "Facebook",
+          "Instagram"
+        ],
+        "observedAt": "2026-12-26",
+        "evidence": "Reels/grille rapportés par l’utilisateur, non reconsultés"
+      }
+    },
+    "draisienne": {
+      "aliases": [
+        "vélo",
+        "bicyclette",
+        "Fahrrad"
+      ]
+    },
+    "fischerboot": {
+      "aliases": [
+        "bateau de pêche",
+        "fishing boat"
+      ]
+    },
+    "unterwassertunnel": {
+      "aliases": [
+        "tunnel sous-marin",
+        "tunnel sous l’eau",
+        "underwater tunnel"
+      ]
+    }
+  },
+  "warnings": [],
+  "exportAccessUnknown": 0
+}

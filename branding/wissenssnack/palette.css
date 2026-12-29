@@ -1,0 +1,12 @@
+:root {
+  --ws-black: #111111;
+  --ws-red: #DD0000;
+  --ws-gold: #FFCE00;
+  --ws-white-utility: #FFFFFF;
+  --ws-background: var(--ws-black);
+  --ws-primary-text: var(--ws-gold);
+  --ws-highlight: var(--ws-gold);
+  --ws-accent: var(--ws-red);
+  --ws-caption-text: var(--ws-white-utility);
+  --ws-font: Arial, Helvetica, sans-serif;
+}

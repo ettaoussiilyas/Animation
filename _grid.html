@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#333} canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const id = q.get('id'); const side = q.get('side') || 'px';
+const W = 1400, H = 800; const spanZ = parseFloat(q.get('span') || '4.2'), spanY = spanZ * H / W; const cyc = parseFloat(q.get('cy') || '0'), czc = parseFloat(q.get('cz') || '0');
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25; document.body.appendChild(r.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0xc9d8e8);
+sc.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.2)); const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(side === 'px' ? 5 : -5, 3, 2); sc.add(d);
+const gltf = await new GLTFLoader().loadAsync(`/assets/models/${id}/${id}.glb`); sc.add(gltf.scene);
+const cam = new THREE.OrthographicCamera(-spanZ / 2, spanZ / 2, spanY / 2, -spanY / 2, 0.1, 50); cam.position.set((side === 'px' ? 10 : (side === 'nx' ? -10 : 0)), (side==='oz'? 10 : cyc), (side==='oz' ? 0 : czc)); if(side==='oz'){ cam.position.set(0, 6, 9); cam.lookAt(0, cyc, czc); } else if (side==='nz'){ cam.position.set(0, -3, -9); cam.lookAt(0, cyc, czc); } cam.lookAt(0, cyc, czc);
+// grid lines at x = side offset slightly toward camera so they are in front
+const gx = side === 'px' ? 0.5 : -0.5;
+function line(a, b, col, op = 0.5) { const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(gx, a[0], a[1]), new THREE.Vector3(gx, b[0], b[1])]); sc.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: op }))); }
+if (q.get('grid') !== '0') { const zs = czc - spanZ/2, ze = czc + spanZ/2, ys = cyc - spanY/2, ye = cyc + spanY/2; for (let i = -80; i <= 80; i++) { const v = i * 0.05; const major = i % 2 === 0; const vv = i*0.05; if (vv>=ys && vv<=ye) line([vv, zs], [vv, ze], major ? 0xff3030 : 0x224488, major ? 0.85 : 0.35); if (vv>=zs && vv<=ze) line([ys, vv], [ye, vv], major ? 0xff3030 : 0x224488, major ? 0.85 : 0.35); } line([ys,0],[ye,0],0x000000,1); line([0,zs],[0,ze],0x000000,1); }
+r.render(sc, cam);
+window.__map = { W, H, spanZ, spanY };
+window.__done = true;
+</script></body></html>

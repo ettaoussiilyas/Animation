@@ -1,0 +1,91 @@
+{
+  "duration": 50.6,
+  "macro": [
+    16.0,
+    44.5
+  ],
+  "story": {
+    "object": "Popcorn-Maiskorn",
+    "question": "Warum explodiert ein kleines Maiskorn in der Pfanne?",
+    "answer": "Die dichte Schale wirkt wie ein Mini-Schnellkochtopf: Bei rund 180 °C kocht das eingeschlossene Wasser (ca. 14 %) bei etwa 10 Bar Druck und schmilzt die Stärke zu Gel; reißt die Schale, bläst der entweichende Dampf das Gel blitzartig zu weißem, trockenem und knusprigem Schaum auf.",
+    "proof": "Nach einem ersten Makro-Popp auf der Pfanne zeigt der 3D-Längsschnitt eines zweiten Korns harte Schale, Stärke und 14 % Wassertropfen; Hitze erzeugt Dampf, rote 10-Bar-Druckpfeile und heißes Stärkegel bis zum Zeitlupen-Riss der Schale, dem Dampf-Plopp und der Expansion zur 30x größeren knusprigen Flocke.",
+    "sources": [
+      "https://royalsocietypublishing.org/doi/10.1098/rsif.2014.1247",
+      "https://pmc.ncbi.nlm.nih.gov/articles/PMC4387518/"
+    ],
+    "firstTest": "In der heißen Pfanne knallt ein Maiskorn plötzlich auf – daneben liegt ein zweites, außen völlig glattes Korn ohne Hinweis auf die Ursache.",
+    "steps": [
+      {
+        "part": "schale_wasser",
+        "problem": "Von außen sieht das Maiskorn fest und harmlos aus – warum steckt darin so viel Sprengkraft?",
+        "change": [
+          "Öffne den 3D-Querschnitt und zeige die dichte äußere Schale, das harte Stärkepaket und die eingeschlossenen Wassertropfen (~14 %)."
+        ],
+        "retest": "Flüssiges Wasser und kompakte Stärke sind komplett unter einer luftdichten Hülle eingesperrt.",
+        "times": [
+          5.6,
+          7.4,
+          15.2
+        ]
+      },
+      {
+        "part": "dampfdruck",
+        "problem": "Bei Raumtemperatur passiert nichts, doch die heiße Pfanne erhitzt das eingeschlossene Wasser weit über 100 Grad.",
+        "change": [
+          "Bringe Hitze von unten an den Pfannenboden: Dampf bildet sich, rote Druckpfeile steigen auf ~10 Bar und die Stärke schmilzt zu heißem Gel."
+        ],
+        "retest": "Bei ~180 °C wölbt und spannt sich die Schale unter maximalem Druck kurz vor dem Zerreißen.",
+        "times": [
+          16.4,
+          18.8,
+          27.8
+        ]
+      },
+      {
+        "part": "explosion_schaum",
+        "problem": "Der innere Dampfdruck von rund 10 Bar übersteigt die Reißfestigkeit der äußeren Hülle.",
+        "change": [
+          "Löse den Zeitlupen-Riss der Schale mit sofortigem Dampfausstoß und schäumender Expansion des heißen Stärkegels aus."
+        ],
+        "retest": "Der entweichende Dampf erzeugt den Plopp und bläst das Gel zur 30-mal größeren, weißen und knusprigen Flocke auf.",
+        "times": [
+          28.8,
+          31.0,
+          43.5
+        ]
+      }
+    ],
+    "finishedAt": 39.2,
+    "reveal": 44.2,
+    "return": 47.6,
+    "captionStyle": "karaoke",
+    "captionTheme": "wissenssnack",
+    "captions": [
+      [0.15, 1.99, "DEIN *WISSENSSNACK* FÜR HEUTE:"],
+      [2.01, 3.17, "WARUM *KNALLT*"],
+      [3.17, 5.33, "MAIS SO *BRUTAL?*"],
+      [5.35, 7.05, "SCHAU *GENAU* REIN:"],
+      [7.07, 10.25, "HARTE, DICHTE *SCHALE*"],
+      [10.27, 12.57, "WIE EIN *SCHNELLKOCHTOPF*"],
+      [12.61, 15.33, "*STÄRKE* & 14%"],
+      [15.39, 16.35, "*WASSER.*"],
+      [16.35, 18.45, "IN DER PFANNE *HEISS,*"],
+      [18.47, 20.35, "*KOCHT* DAS WASSER."],
+      [20.37, 22.63, "STEIGT DER *DRUCK*"],
+      [22.65, 24.25, "AUF RUND *10 BAR!*"],
+      [24.27, 26.17, "BEI *180 GRAD*"],
+      [26.19, 28.51, "STÄRKE WIRD *HEISSES GEL*"],
+      [28.53, 30.39, "UND JETZT – *BOOM!*"],
+      [30.41, 32.00, "SCHALE *REISST* AUF!"],
+      [32.04, 34.00, "DRUCK *FÄLLT* AB,"],
+      [34.02, 36.16, "*DAMPF* BLÄST DAS GEL"],
+      [36.18, 38.21, "ZU *SCHAUMBLASEN* AUF!"],
+      [38.23, 41.33, "DER LAUTE *PLOPP!*"],
+      [41.35, 43.92, "SCHAUM *TROCKNET,*"],
+      [43.94, 46.36, "WEISS & *30X* GRÖSSER,"],
+      [46.38, 47.88, "SUPER *KNUSPRIG!*"],
+      [47.92, 49.00, "MEHR *FUTTER* FÜRS HIRN?"],
+      [49.00, 50.10, "DANN *FOLG* UNS!"]
+    ]
+  }
+}

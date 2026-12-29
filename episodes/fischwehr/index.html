@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Fischwehr — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #1a4a5e; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem, createWaterNormalTexture } from '/factory/render/threejs/kit/environments/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+async function loadMudPBR(loader) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/coast_sand_rocks_02/coast_sand_rocks_02_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(5, 4);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+/** Smooth shader-driven coastal sky dome supporting day -> sunset -> starry night -> dawn timelapse */
+function createDynamicSky() {
+  const uniforms = {
+    uZenith: { value: new THREE.Color(0x2d7bd6) },
+    uHorizon: { value: new THREE.Color(0xcce8fa) },
+    uStarAlpha: { value: 0.0 },
+    uTime: { value: 0.0 },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 vWorld;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uZenith;
+      uniform vec3 uHorizon;
+      uniform float uStarAlpha;
+      uniform float uTime;
+      varying vec3 vWorld;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec3 dir = normalize(vWorld);
+        float h = clamp(dir.y * 1.45, 0.0, 1.0);
+        vec3 col = mix(uHorizon, uZenith, pow(h, 0.65));
+
+        float cloudFade = 1.0 - uStarAlpha * 0.85;
+        vec2 cuv = dir.xz / max(0.18, abs(dir.y) + 0.12) * 1.8 + vec2(uTime * 0.008, 0.0);
+        float c1 = sin(cuv.x * 2.1 + sin(cuv.y * 1.7)) * cos(cuv.y * 2.3);
+        float clouds = smoothstep(0.28, 0.82, c1) * smoothstep(0.02, 0.28, dir.y) * 0.34 * cloudFade;
+        col = mix(col, vec3(0.98, 0.99, 1.0), clouds);
+
+        if (uStarAlpha > 0.01 && dir.y > 0.03) {
+          vec2 suv = dir.xz / (dir.y + 0.25) * 140.0;
+          vec2 sg = floor(suv);
+          vec2 sf = fract(suv) - 0.5;
+          float s = step(0.992, hash(sg)) * smoothstep(0.24, 0.05, length(sf));
+          col += vec3(0.96, 0.98, 1.0) * s * uStarAlpha * smoothstep(0.03, 0.26, dir.y);
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(68, 24, 16), mat);
+  return { mesh, uniforms };
+}
+
+function buildFenceSegment(pStart, pEnd, bayCount, stakeMeshSrc, wattleMeshSrc, { includeStakes = true, includeWattle = true, extraDropEndStake = false } = {}) {
+  const group = new THREE.Group();
+  const dx = pEnd.x - pStart.x;
+  const dz = pEnd.z - pStart.z;
+  const totalLen = Math.hypot(dx, dz);
+  const bayLen = totalLen / bayCount;
+  const angleY = Math.atan2(-dz, dx);
+
+  if (includeStakes) {
+    const numStakes = extraDropEndStake ? bayCount + 1 : bayCount;
+    for (let i = 0; i < numStakes; i++) {
+      const u = i / bayCount;
+      const st = stakeMeshSrc.clone();
+      st.position.set(pStart.x + dx * u, 0.0, pStart.z + dz * u);
+      st.rotation.y = (i * 1.1) % (Math.PI * 2);
+      st.castShadow = true;
+      st.receiveShadow = true;
+      group.add(st);
+    }
+  }
+
+  if (includeWattle) {
+    for (let i = 0; i < bayCount; i++) {
+      const u = (i + 0.5) / bayCount;
+      const bay = wattleMeshSrc.clone();
+      bay.position.set(pStart.x + dx * u, 0.0, pStart.z + dz * u);
+      bay.rotation.y = angleY;
+      bay.scale.set(bayLen / 0.43, 1.0, 1.0);
+      bay.castShadow = true;
+      bay.receiveShadow = true;
+      group.add(bay);
+    }
+  }
+
+  return group;
+}
+
+createScene({
+  background: 0x3b82f6,
+  hdri: '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
+  envIntensity: 0.42,
+  hdriBackground: false,
+  light: createCinematicOutdoorLighting,
+  exposure: 0.96,
+  fov: 38,
+  postprocessing: {
+    bloom: { strength: 0.12, radius: 0.30, threshold: 1.38 },
+  },
+  async build({ scene, parts, sequence, lights }) {
+    const loader = new THREE.TextureLoader();
+    const mudPBR = await loadMudPBR(loader);
+    const waveNormal = createWaterNormalTexture(12, 10);
+
+    const sky = createDynamicSky();
+    scene.add(sky.mesh);
+
+    // Distant coastal hills silhouette
+    const hillMat = new THREE.MeshStandardMaterial({ color: 0x567382, roughness: 0.92, metalness: 0.02 });
+    const hills = [
+      { x: -12, z: -26, r: 9.5, h: 3.6 },
+      { x: 2, z: -29, r: 12.0, h: 4.8 },
+      { x: 15, z: -25, r: 9.0, h: 3.2 },
+    ];
+    for (const h of hills) {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(h.r, h.h, 24), hillMat);
+      m.position.set(h.x, h.h * 0.40, h.z);
+      m.scale.set(1.6, 1.0, 0.65);
+      scene.add(m);
+    }
+
+    // Mud Cutaway Seabed Slab (front cutaway wall at z = +2.10 so bottom soil slab reads cleanly in Hook!)
+    const seabedW = 26;
+    const seabedD = 22;
+    const mudH = 1.65;
+    const mudMat = new THREE.MeshStandardMaterial({
+      map: mudPBR.map,
+      normalMap: mudPBR.normalMap,
+      roughnessMap: mudPBR.roughnessMap,
+      color: 0xa67449,
+      roughness: 0.90,
+      metalness: 0.02,
+    });
+    const seabed = new THREE.Mesh(new THREE.BoxGeometry(seabedW, mudH, seabedD), mudMat);
+    seabed.position.set(0, -mudH / 2, -seabedD / 2 + 2.10);
+    seabed.receiveShadow = true;
+    scene.add(seabed);
+
+    // Shallow Turquoise Tidal Bay (front cutaway flush with mud at z = +2.10!)
+    const waterDepthMax = 1.0;
+    const waterVolMat = new THREE.MeshPhysicalMaterial({
+      color: 0x2095a1,
+      roughness: 0.14,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const waterVol = new THREE.Mesh(new THREE.BoxGeometry(seabedW, waterDepthMax, seabedD), waterVolMat);
+    waterVol.position.set(0, 0.22, -seabedD / 2 + 2.10);
+    waterVol.renderOrder = 2;
+    scene.add(waterVol);
+
+    const waveGeo = new THREE.PlaneGeometry(seabedW, seabedD, 112, 88);
+    waveGeo.rotateX(-Math.PI / 2);
+    const waveBaseY = Float32Array.from(waveGeo.attributes.position.array);
+    const waveSurfMat = new THREE.MeshStandardMaterial({
+      color: 0x2ca2ae,
+      normalMap: waveNormal,
+      normalScale: waveNormal ? new THREE.Vector2(0.42, 0.42) : new THREE.Vector2(1, 1),
+      roughness: 0.26,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+    });
+    const waveSurf = new THREE.Mesh(waveGeo, waveSurfMat);
+    waveSurf.position.set(0, 0.44, -seabedD / 2 + 2.10);
+    waveSurf.receiveShadow = true;
+    scene.add(waveSurf);
+
+    // Load CAD Weir Parts + CC0 Fisherman, Spear & Salmon (normalized cleanly by LENGTH = 0.28m!)
+    const [weirRes, fishRes, fishermanRes, spearRes] = await Promise.all([
+      loadModel('models/weir_parts.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/atlantic_salmon/atlantic_salmon.glb', { center: true, groundY: null }),
+      loadModel('/assets/models/fisherman-character/fisherman-character.glb', { targetHeight: 1.56, groundY: 0 }),
+      loadModel('/assets/models/medieval-spear/medieval-spear.glb', { targetHeight: 1.72, groundY: null }),
+    ]);
+
+    // Scale salmon strictly so longest axis (1.906) -> 0.28m realistic coastal fish!
+    const fishMaxDim = Math.max(fishRes.size.x, fishRes.size.y, fishRes.size.z);
+    const fishNormScale = 0.28 / Math.max(1e-4, fishMaxDim);
+    fishRes.group.scale.setScalar(fishNormScale);
+
+    const weirMap = {};
+    weirRes.group.traverse((c) => {
+      if (c.isMesh && c.name) weirMap[c.name] = c;
+    });
+    const stakeSrc = weirMap.stake;
+    const wattleSrc = weirMap.wattle_panel;
+    const rockSrc = weirMap.seabed_rock;
+
+    // Scatter deterministic seabed pebbles
+    const rockCoords = [
+      [-2.1, -1.8, 0.9], [-1.3, 0.9, 1.1], [1.4, 0.8, 0.8], [2.4, -1.4, 1.0],
+      [-0.6, 1.35, 0.75], [0.8, -2.5, 1.2], [-2.8, -0.4, 1.1], [2.9, 0.2, 0.95],
+      [0.15, -3.2, 1.15], [-1.9, -3.4, 0.85], [1.9, -3.6, 1.05], [0.55, 1.45, 0.8],
+    ];
+    if (rockSrc) {
+      rockCoords.forEach(([rx, rz, rs], idx) => {
+        const rk = rockSrc.clone();
+        rk.position.set(rx, -0.015, rz);
+        rk.scale.set(rs * 1.1, rs * 0.7, rs * 0.95);
+        rk.rotation.y = idx * 1.4;
+        rk.castShadow = true;
+        rk.receiveShadow = true;
+        scene.add(rk);
+      });
+    }
+
+    // --- Progressive Tidal Weir Build ---
+    const wingAStart = new THREE.Vector3(-2.90, 0, -2.85);
+    const wingAEnd = new THREE.Vector3(-0.22, 0, -0.18);
+    const wingBStart = new THREE.Vector3(2.90, 0, -2.85);
+    const wingBEnd = new THREE.Vector3(0.22, 0, -0.18);
+
+    // Stage 1: parts.holzpfahl_linie (10 vertical stakes along Wing A)
+    const stakesLineGroup = buildFenceSegment(wingAStart, wingAEnd, 9, stakeSrc, wattleSrc, {
+      includeStakes: true,
+      includeWattle: false,
+      extraDropEndStake: true,
+    });
+    scene.add(stakesLineGroup);
+    parts.holzpfahl_linie = { node: stakesLineGroup, from: [0, 0.95, 0], turn: 0 };
+
+    // Stage 2: parts.geflochten_zaun (dense woven willow panels threading onto Wing A!)
+    const wattleLineGroup = buildFenceSegment(wingAStart, wingAEnd, 9, stakeSrc, wattleSrc, {
+      includeStakes: false,
+      includeWattle: true,
+    });
+    scene.add(wattleLineGroup);
+    parts.geflochten_zaun = { node: wattleLineGroup, from: [0, 0.75, 0], turn: 0 };
+
+    // Stage 3: parts.v_form (Wing B stakes + woven fence forming wide V-funnel!)
+    const vWingGroup = buildFenceSegment(wingBStart, wingBEnd, 9, stakeSrc, wattleSrc, {
+      includeStakes: true,
+      includeWattle: true,
+      extraDropEndStake: true,
+    });
+    scene.add(vWingGroup);
+    parts.v_form = { node: vWingGroup, from: [0, 0.95, 0], turn: 0 };
+
+    // Stage 4: parts.fangkammer (circular woven pen centered at (0, 0, +0.54), R = 0.76, narrow V-throat!)
+    const penGroup = new THREE.Group();
+    const penCenter = new THREE.Vector3(0, 0, 0.54);
+    const penRadius = 0.76;
+    const penSegs = 14;
+    const arcPts = [];
+    for (let i = 0; i <= penSegs; i++) {
+      const a = -Math.PI / 2 + 0.30 + (i / penSegs) * (Math.PI * 2 - 0.60);
+      arcPts.push(new THREE.Vector3(
+        penCenter.x + Math.cos(a) * penRadius,
+        0,
+        penCenter.z + Math.sin(a) * penRadius
+      ));
+    }
+    for (let i = 0; i < arcPts.length; i++) {
+      const st = stakeSrc.clone();
+      st.position.copy(arcPts[i]);
+      st.rotation.y = i * 0.9;
+      st.castShadow = true;
+      st.receiveShadow = true;
+      penGroup.add(st);
+      if (i < arcPts.length - 1) {
+        const seg = buildFenceSegment(arcPts[i], arcPts[i + 1], 1, stakeSrc, wattleSrc, {
+          includeStakes: false,
+          includeWattle: true,
+        });
+        penGroup.add(seg);
+      }
+    }
+    const gateL = buildFenceSegment(
+      new THREE.Vector3(-0.22, 0, -0.18),
+      new THREE.Vector3(-0.085, 0, 0.22),
+      1, stakeSrc, wattleSrc, { includeStakes: true, includeWattle: true, extraDropEndStake: true }
+    );
+    const gateR = buildFenceSegment(
+      new THREE.Vector3(0.22, 0, -0.18),
+      new THREE.Vector3(0.085, 0, 0.22),
+      1, stakeSrc, wattleSrc, { includeStakes: true, includeWattle: true, extraDropEndStake: true }
+    );
+    penGroup.add(gateL, gateR);
+    scene.add(penGroup);
+    parts.fangkammer = { node: penGroup, from: [0, 1.05, 0], turn: 0 };
+
+    // --- CC0 Fisherman & Spear (Anchored squarely in right gloved hand grip!) ---
+    const fisherman = fishermanRes.group;
+    fisherman.position.set(0.62, -0.02, 0.38);
+    fisherman.rotation.y = -Math.PI * 0.56;
+    scene.add(fisherman);
+
+    const spearPivot = new THREE.Group();
+    const spear = spearRes.group;
+    spear.rotation.z = Math.PI * 0.72;
+    spear.position.set(-0.18, -0.22, 0);
+    spearPivot.add(spear);
+    spearPivot.position.set(0.50, 0.94, 0.40);
+    scene.add(spearPivot);
+
+    const mudSplash = createParticleSystem(28, { color: 0x8b6239, size: 0.048, opacity: 0.78, style: 'mist' });
+    scene.add(mudSplash.group);
+    const waterSplash = createParticleSystem(24, { color: 0xe0f7fa, size: 0.044, opacity: 0.82, style: 'mist' });
+    scene.add(waterSplash.group);
+
+    // --- 16 Realistic Small CC0 Atlantic Salmon (0.28m long, strictly submerged & non-clipping!) ---
+    const fishSchool = [];
+    for (let i = 0; i < 16; i++) {
+      const f = fishRes.group.clone();
+      f.scale.setScalar(fishNormScale * (0.85 + (i % 3) * 0.12));
+      scene.add(f);
+      fishSchool.push({
+        mesh: f,
+        idx: i,
+        phase: (i * 0.17) % 1,
+      });
+    }
+
+    function getFishPos(i, t, out) {
+      const ph = (i * 0.163) % 1;
+      const lane = (i % 5) - 2; // -2..+2
+      if (t < 4.7) {
+        // Stage 0: small silver fish near foreground water, darting away from spear strike
+        const burst = smooth(t, 1.05, 2.0) + smooth(t, 3.25, 4.2);
+        const side = (i % 2 === 0 ? -1 : 1);
+        const baseX = -0.35 + (i % 5) * 0.18 - burst * side * 1.45;
+        const baseZ = 0.28 + lane * 0.24 + Math.sin(t * 2.8 + i) * 0.10;
+        out.set(baseX, 0.16 + (i % 3) * 0.03, baseZ);
+      } else if (t < 12.6) {
+        // Stage 1: fish swim cleanly between Wing A stakes (passing through bay centers!)
+        const bayIdx = (i % 8) + 1;
+        const uBay = (bayIdx + 0.5) / 9;
+        const sx = THREE.MathUtils.lerp(wingAStart.x, wingAEnd.x, uBay);
+        const sz = THREE.MathUtils.lerp(wingAStart.z, wingAEnd.z, uBay);
+        const swim = (((t - 4.7) * 0.45 + ph) % 1) * 2.0 - 1.0;
+        out.set(sx - swim * 0.65, 0.16 + (i % 3) * 0.025, sz + swim * 0.65);
+      } else if (t < 24.5) {
+        // Stage 2: High tide (15.8..19.2) swims cleanly OVER fence; Falling tide (19.6..24.5) hugs fence (+0.26m offset!) & escapes tip!
+        const u = ((t - 12.6) * 0.24 + ph) % 1;
+        if (t < 19.2) {
+          out.set(-2.2 + u * 2.1, 0.68, -2.0 + u * 1.6 + lane * 0.16);
+        } else {
+          if (u < 0.35) {
+            const p = u / 0.35;
+            out.set(THREE.MathUtils.lerp(-0.9, -1.35, p), 0.18, THREE.MathUtils.lerp(-2.35, -1.65, p));
+          } else if (u < 0.80) {
+            const p = (u - 0.35) / 0.45;
+            out.set(THREE.MathUtils.lerp(-1.35, 0.02, p), 0.18, THREE.MathUtils.lerp(-1.65, -0.26, p));
+          } else {
+            const p = (u - 0.80) / 0.20;
+            out.set(THREE.MathUtils.lerp(0.02, 0.65, p), 0.18, THREE.MathUtils.lerp(-0.26, 0.35, p));
+          }
+        }
+      } else if (t < 31.2) {
+        // Stage 3: Both V wings funnel fish cleanly toward apex (0, -0.18) and out
+        const u = ((t - 24.5) * 0.25 + ph) % 1;
+        const side = i % 2 === 0 ? -1 : 1;
+        if (u < 0.72) {
+          const p = u / 0.72;
+          out.set(side * THREE.MathUtils.lerp(1.55, 0.06, p), 0.18, THREE.MathUtils.lerp(-2.05, -0.20, p) + (i % 3 - 1) * 0.04);
+        } else {
+          const p = (u - 0.72) / 0.28;
+          out.set(side * p * 0.28, 0.18, THREE.MathUtils.lerp(-0.20, 0.65, p));
+        }
+      } else {
+        // Stage 4: Fish circle trapped strictly inside circular Fangkammer
+        const trappedRatio = smooth(t, 32.0, 34.8);
+        if (i >= 3 || trappedRatio > 0.4) {
+          const r = 0.18 + (i % 4) * 0.075;
+          const dir = i % 2 === 0 ? 1 : -1;
+          const ang = dir * (t * (1.85 + (i % 3) * 0.32) + i * 1.15);
+          out.set(penCenter.x + Math.cos(ang) * r, 0.16 + (i % 3) * 0.025, penCenter.z + Math.sin(ang) * r);
+        } else {
+          const u = ((t - 31.2) * 0.28 + ph) % 1;
+          const side = i % 2 === 0 ? -1 : 1;
+          if (u < 0.55) {
+            const p = u / 0.55;
+            out.set(side * THREE.MathUtils.lerp(1.25, 0.02, p), 0.16, THREE.MathUtils.lerp(-1.55, -0.18, p));
+          } else {
+            const p = (u - 0.55) / 0.45;
+            out.set(Math.sin(p * Math.PI) * side * 0.12, 0.16, THREE.MathUtils.lerp(-0.18, 0.55, p));
+          }
+        }
+      }
+    }
+
+    // Camera Sequence synced to real 44.81s voiceover + pulled-back opening fisherman framing!
+    const track = sequence([
+      { t: 0.0, pos: [0.18, 1.36, 4.78], lookAt: [0.22, 0.34, 0.30], fov: 39 },
+      { t: 1.5, pos: [0.14, 1.32, 4.65], lookAt: [0.20, 0.34, 0.30], fov: 39 },
+      { t: 3.6, pos: [0.08, 1.28, 4.50], lookAt: [0.16, 0.32, 0.30], fov: 39, shake: 0.014 },
+      { t: 4.8, pos: [0.55, 1.75, 3.25], lookAt: [-0.85, 0.24, -1.05], fov: 38 },
+      { t: 10.5, pos: [0.20, 1.68, 2.85], lookAt: [-1.10, 0.22, -1.20], fov: 37 },
+      { t: 13.0, pos: [0.75, 1.58, 3.20], lookAt: [-1.05, 0.24, -1.15], fov: 37 },
+      { t: 20.5, pos: [0.75, 2.65, 2.25], lookAt: [-1.15, 0.22, -1.25], fov: 37 },
+      { t: 24.6, pos: [0.0, 4.10, 2.95], lookAt: [0.0, 0.18, -1.15], fov: 38 },
+      { t: 29.5, pos: [0.0, 3.95, 2.85], lookAt: [0.0, 0.18, -1.05], fov: 38 },
+      { t: 31.4, pos: [0.32, 2.35, 3.05], lookAt: [0.0, 0.18, 0.38], fov: 36 },
+      { t: 35.0, pos: [-0.28, 2.40, 2.95], lookAt: [0.0, 0.18, 0.42], fov: 36 },
+      { t: 37.5, pos: [0.22, 2.35, 4.45], lookAt: [0.0, 0.25, -1.55], fov: 40 },
+      { t: 40.5, pos: [0.25, 2.15, 4.55], lookAt: [0.0, 0.28, -1.75], fov: 40 },
+      { t: 42.5, pos: [0.28, 2.40, 4.55], lookAt: [0.0, 0.26, -1.25], fov: 40 },
+      { t: 44.81, pos: [0.18, 1.36, 4.78], lookAt: [0.22, 0.34, 0.30], fov: 39 },
+    ]);
+
+    const dayZenith = new THREE.Color(0x2d7bd6);
+    const dayHorizon = new THREE.Color(0xcce8fa);
+    const sunsetZenith = new THREE.Color(0x2e1f4d);
+    const sunsetHorizon = new THREE.Color(0xf97316);
+    const nightZenith = new THREE.Color(0x050b1a);
+    const nightHorizon = new THREE.Color(0x0f1f3d);
+    const dawnZenith = new THREE.Color(0x1d4ed8);
+    const dawnHorizon = new THREE.Color(0xfbbf24);
+
+    const dayWater = new THREE.Color(0x2ca2ae);
+    const nightWater = new THREE.Color(0x092436);
+    const dawnWater = new THREE.Color(0x1d6c7d);
+
+    const _curPos = new THREE.Vector3();
+    const _nextPos = new THREE.Vector3();
+
+    return (time) => {
+      track(time);
+      sky.uniforms.uTime.value = time;
+
+      // Dynamic Tidal Height synced to real Flut/Ebbe VO timestamps (Flut 17.7s, Ebbe 20.3s, Day/Night/Dawn 35.5..42.5s)
+      let tideY = 0.42;
+      if (time >= 14.5 && time < 21.8) {
+        tideY = 0.42 + 0.34 * smooth(time, 14.8, 17.2) * (1 - smooth(time, 18.8, 20.8));
+      } else if (time >= 34.8 && time < 43.4) {
+        const dropLow = smooth(time, 34.8, 37.2);
+        const floodHigh = smooth(time, 38.4, 41.0);
+        const settleDay = smooth(time, 41.4, 43.8);
+        tideY = 0.42 - 0.20 * dropLow + 0.48 * floodHigh - 0.28 * settleDay;
+      }
+      waveSurf.position.y = tideY;
+      waterVol.scale.y = Math.max(0.05, tideY / waterDepthMax);
+      waterVol.position.y = tideY * 0.5;
+
+      // Dynamic Wave Ripples
+      if (waveNormal) {
+        waveNormal.offset.x = -time * 0.04;
+        waveNormal.offset.y = time * 0.02;
+      }
+      const wPos = waveGeo.attributes.position;
+      for (let i = 0; i < wPos.count; i++) {
+        const ix = i * 3;
+        const wx = waveBaseY[ix];
+        const wz = waveBaseY[ix + 2];
+        wPos.array[ix + 1] = Math.sin(wx * 1.1 + time * 2.4) * 0.020 + Math.cos(wz * 1.3 + time * 1.9) * 0.018;
+      }
+      wPos.needsUpdate = true;
+      waveGeo.computeVertexNormals();
+
+      // Day -> Sunset -> Starry Night Low-Tide -> Warm Golden Dawn High-Tide -> Day Timelapse
+      const toSunset = smooth(time, 34.6, 36.4);
+      const toNight = smooth(time, 36.4, 38.2);
+      const toDawn = smooth(time, 39.0, 41.0);
+      const toDay = smooth(time, 41.4, 43.8);
+
+      sky.uniforms.uZenith.value.copy(dayZenith)
+        .lerp(sunsetZenith, toSunset)
+        .lerp(nightZenith, toNight)
+        .lerp(dawnZenith, toDawn)
+        .lerp(dayZenith, toDay);
+      sky.uniforms.uHorizon.value.copy(dayHorizon)
+        .lerp(sunsetHorizon, toSunset)
+        .lerp(nightHorizon, toNight)
+        .lerp(dawnHorizon, toDawn)
+        .lerp(dayHorizon, toDay);
+      const nightStrength = toNight * (1 - toDawn);
+      sky.uniforms.uStarAlpha.value = nightStrength;
+
+      waveSurfMat.color.copy(dayWater)
+        .lerp(nightWater, nightStrength)
+        .lerp(dawnWater, toDawn * (1 - toDay));
+      waterVolMat.color.copy(waveSurfMat.color);
+      scene.environmentIntensity = 0.42 - nightStrength * 0.22;
+
+      if (lights.sun) {
+        lights.sun.intensity = 2.35 - nightStrength * 1.45;
+        lights.sun.color.setHex(0xfff3d6)
+          .lerp(new THREE.Color(0xff9e44), toSunset * (1 - toNight))
+          .lerp(new THREE.Color(0x60a5fa), nightStrength)
+          .lerp(new THREE.Color(0xfbbf24), toDawn * (1 - toDay));
+        lights.sun.position.set(5.5 - toNight * 2.0, 8.5 - nightStrength * 4.0, 4.5);
+      }
+      if (lights.hemi) {
+        lights.hemi.intensity = 0.42 - nightStrength * 0.20;
+      }
+
+      // Stage 0-1 Fisherman wading beside work, spear stays anchored in right gloved grip during lunge!
+      const moveStake = smooth(time, 4.7, 6.2);
+      const exitMan = smooth(time, 11.4, 12.6);
+      const jab1 = Math.sin(Math.PI * smooth(time, 0.75, 1.75));
+      const jab2 = Math.sin(Math.PI * smooth(time, 3.05, 4.05));
+      const thrust = Math.max(jab1, jab2);
+
+      fisherman.position.x = THREE.MathUtils.lerp(0.62, -0.35, moveStake) + exitMan * 4.5;
+      fisherman.position.z = THREE.MathUtils.lerp(0.38, -0.65, moveStake);
+      fisherman.rotation.z = thrust * 0.11;
+      fisherman.visible = exitMan < 0.99;
+
+      spearPivot.visible = time < 4.7;
+      spearPivot.position.set(0.50 - thrust * 0.08, 0.94 - thrust * 0.05, 0.40);
+      spearPivot.rotation.z = thrust * 0.14;
+      spear.position.set(-0.18 - thrust * 0.24, -0.22 - thrust * 0.26, 0);
+
+      mudSplash.updateBurst(time, 1.15, 2.25, [-0.04, 0.04, 0.36], { spread: 0.38, rise: 0.40, gravity: 1.2, grow: 1.2 });
+      waterSplash.updateBurst(time, 1.15, 2.25, [-0.04, tideY, 0.36], { spread: 0.45, rise: 0.58, gravity: 1.4, grow: 1.3 });
+
+      // Animate all 16 small realistic salmon along deterministic steering paths
+      fishSchool.forEach((f) => {
+        getFishPos(f.idx, time, _curPos);
+        getFishPos(f.idx, time + 0.05, _nextPos);
+        f.mesh.position.copy(_curPos);
+        const dx = _nextPos.x - _curPos.x;
+        const dz = _nextPos.z - _curPos.z;
+        if (dx * dx + dz * dz > 1e-7) {
+          const yaw = Math.atan2(dx, dz);
+          const wiggle = Math.sin(time * 11.0 + f.idx * 1.7) * 0.12;
+          f.mesh.rotation.y = yaw + wiggle;
+        }
+      });
+    };
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Thermoskanne — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0b1322; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem, createPouringStream } from '/factory/render/threejs/kit/environments/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+async function loadWoodPBR(loader) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/brown_planks_09/brown_planks_09_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 2);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+function makeRadialShadowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  g.addColorStop(0.0, 'rgba(6, 4, 3, 0.78)');
+  g.addColorStop(0.50, 'rgba(8, 5, 3, 0.45)');
+  g.addColorStop(0.82, 'rgba(8, 5, 3, 0.14)');
+  g.addColorStop(1.0, 'rgba(8, 5, 3, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSoftSparkTexture(rgbStr = '255, 210, 120') {
+  const cv = document.createElement('canvas');
+  cv.width = 96; cv.height = 96;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(48, 48, 2, 48, 48, 46);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 0.96)');
+  g.addColorStop(0.26, `rgba(${rgbStr}, 0.70)`);
+  g.addColorStop(0.62, `rgba(${rgbStr}, 0.18)`);
+  g.addColorStop(1.0, `rgba(${rgbStr}, 0.0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 96, 96);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCoffeeGradientTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, '#9a4a16');
+  g.addColorStop(0.10, '#5a2208');
+  g.addColorStop(0.45, '#331105');
+  g.addColorStop(1.0, '#120502');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 256);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeWinterBackdropTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0.0, '#071121');
+  sky.addColorStop(0.45, '#102442');
+  sky.addColorStop(0.72, '#1e3a5f');
+  sky.addColorStop(1.0, '#2a4566');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.fillStyle = 'rgba(186, 214, 244, 0.24)';
+  ctx.beginPath();
+  ctx.moveTo(0, 420);
+  ctx.quadraticCurveTo(160, 360, 330, 405);
+  ctx.quadraticCurveTo(440, 430, 512, 385);
+  ctx.lineTo(512, 512);
+  ctx.lineTo(0, 512);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(219, 234, 254, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(0, 445);
+  ctx.quadraticCurveTo(220, 410, 512, 440);
+  ctx.lineTo(512, 512);
+  ctx.lineTo(0, 512);
+  ctx.closePath();
+  ctx.fill();
+
+  const orbs = [[95, 290, 26], [420, 260, 30], [160, 335, 18], [365, 325, 20]];
+  for (const [cx, cy, rad] of orbs) {
+    const og = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad);
+    og.addColorStop(0, 'rgba(255, 204, 128, 0.36)');
+    og.addColorStop(1, 'rgba(255, 204, 128, 0)');
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Generate high-contrast studio mirror softbox environment so silver_lining displays authentic vertical chrome streaks */
+function buildStudioMirrorEnv(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0c1628);
+
+  const softboxMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const warmMat = new THREE.MeshBasicMaterial({ color: 0xffd59e });
+  const coolMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+
+  // Vertical softbox reflection strips on left, right, and upper-front flanks
+  const sL = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 7.5), softboxMat);
+  sL.position.set(-2.6, 1.5, 2.2);
+  sL.lookAt(0, 1.0, 0);
+
+  const sR = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 7.5), softboxMat);
+  sR.position.set(2.4, 1.5, 2.4);
+  sR.lookAt(0, 1.0, 0);
+
+  const sBack = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 6.5), coolMat);
+  sBack.position.set(0.0, 2.5, 3.6);
+  sBack.lookAt(0, 1.0, 0);
+
+  const floorBounce = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), warmMat);
+  floorBounce.rotation.x = -Math.PI / 2;
+  floorBounce.position.y = -2.2;
+
+  envScene.add(sL, sR, sBack, floorBounce);
+  const rt = pmrem.fromScene(envScene, 0.015);
+  pmrem.dispose();
+  return rt.texture;
+}
+
+/** Sleek translucent heat-wave streamline (conduction/convection heat escaping or blocked at inner wall) */
+function createHeatStreamline(yBase, sideSign, sparkTex) {
+  const group = new THREE.Group();
+
+  // Escaping curved upward thermal streamline (r = 0.16 -> 0.56, rising smoothly)
+  const escPts = [];
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    const r = THREE.MathUtils.lerp(0.16, 0.56, u);
+    const y = yBase + Math.pow(u, 1.45) * 0.24 + Math.sin(u * Math.PI * 2) * 0.015;
+    escPts.push(new THREE.Vector3(sideSign * r, y, 0.036));
+  }
+  const escCurve = new THREE.CatmullRomCurve3(escPts);
+  const escTubeMat = new THREE.MeshBasicMaterial({
+    color: 0xff7b29,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const escTube = new THREE.Mesh(new THREE.TubeGeometry(escCurve, 24, 0.0042, 6, false), escTubeMat);
+
+  // Blocked rebound curve inside coffee (r = 0.14 -> 0.244 -> curls back inward!)
+  const blkPts = [
+    new THREE.Vector3(sideSign * 0.14, yBase - 0.03, 0.036),
+    new THREE.Vector3(sideSign * 0.22, yBase, 0.036),
+    new THREE.Vector3(sideSign * 0.242, yBase + 0.025, 0.036),
+    new THREE.Vector3(sideSign * 0.20, yBase + 0.055, 0.036),
+    new THREE.Vector3(sideSign * 0.13, yBase + 0.065, 0.036),
+  ];
+  const blkCurve = new THREE.CatmullRomCurve3(blkPts);
+  const blkTubeMat = new THREE.MeshBasicMaterial({
+    color: 0xff9d3b,
+    transparent: true,
+    opacity: 0.30,
+    depthWrite: false,
+  });
+  const blkTube = new THREE.Mesh(new THREE.TubeGeometry(blkCurve, 20, 0.0040, 6, false), blkTubeMat);
+
+  // Sleek translucent arrowhead + trailing glow sprite gliding along active curve
+  const headMat = new THREE.MeshBasicMaterial({
+    color: 0xffa64d,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.034, 8), headMat);
+  const trail = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: sparkTex,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }));
+  trail.scale.setScalar(0.058);
+
+  group.add(escTube, blkTube, head, trail);
+
+  const _p = new THREE.Vector3();
+  const _tan = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+
+  function update(time, phase, fade, blocked) {
+    group.visible = fade > 0.02;
+    if (!group.visible) return;
+    const isBlocked = blocked >= 0.5;
+    escTube.visible = !isBlocked;
+    blkTube.visible = isBlocked;
+
+    escTubeMat.opacity = 0.30 * fade;
+    blkTubeMat.opacity = 0.28 * fade;
+    headMat.opacity = 0.86 * fade;
+    trail.material.opacity = 0.78 * fade;
+
+    const u = (time * 0.62 + phase) % 1;
+    const curve = isBlocked ? blkCurve : escCurve;
+    curve.getPointAt(u, _p);
+    curve.getTangentAt(u, _tan);
+
+    head.position.copy(_p);
+    head.quaternion.setFromUnitVectors(_up, _tan);
+    trail.position.copy(_p).addScaledVector(_tan, -0.024);
+  }
+
+  return { group, update };
+}
+
+/** Sleek translucent wavy infrared radiation streamline + trailing glow photon */
+function createWavyIRRay(yPos, sideSign, sparkTex) {
+  const group = new THREE.Group();
+  const matOut = new THREE.MeshBasicMaterial({
+    color: 0xff4526,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const matRef = new THREE.MeshBasicMaterial({
+    color: 0xffc342,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+  });
+
+  const makeWaveCurve = (rStart, rEnd, amp, cycles, phase, yShift = 0) => {
+    const pts = [];
+    const N = 32;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const r = THREE.MathUtils.lerp(rStart, rEnd, u);
+      const wave = Math.sin(u * cycles * Math.PI * 2 + phase) * amp * Math.sin(u * Math.PI * 0.92 + 0.15);
+      pts.push(new THREE.Vector3(sideSign * r, yPos + yShift + wave, 0.044));
+    }
+    return new THREE.CatmullRomCurve3(pts);
+  };
+
+  const crossCurve = makeWaveCurve(0.18, 0.52, 0.017, 3.0, 0.0);
+  const unblockedWave = new THREE.Mesh(new THREE.TubeGeometry(crossCurve, 36, 0.0045, 6, false), matOut);
+  const outHead = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.036, 8), matOut);
+  const outTrail = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: sparkTex, transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  outTrail.scale.setScalar(0.056);
+  group.add(unblockedWave, outHead, outTrail);
+
+  const incCurve = makeWaveCurve(0.18, 0.270, 0.012, 1.5, 0.0);
+  const refCurve = makeWaveCurve(0.270, 0.125, 0.012, 1.8, 1.2, -0.020);
+  const incWave = new THREE.Mesh(new THREE.TubeGeometry(incCurve, 24, 0.0042, 6, false), matOut);
+  const refWave = new THREE.Mesh(new THREE.TubeGeometry(refCurve, 24, 0.0045, 6, false), matRef);
+
+  const glintMat = new THREE.SpriteMaterial({
+    map: sparkTex, transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const glint = new THREE.Sprite(glintMat);
+  glint.scale.setScalar(0.072);
+  glint.position.set(sideSign * 0.271, yPos, 0.048);
+
+  const refHead = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.036, 8), matRef);
+  const refTrail = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: sparkTex, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  refTrail.scale.setScalar(0.056);
+  group.add(incWave, refWave, glint, refHead, refTrail);
+
+  const _p = new THREE.Vector3();
+  const _tan = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+
+  function update(time, crossingStrength, reflectStrength) {
+    const showCrossing = crossingStrength > 0.02;
+    const showReflect = reflectStrength > 0.02;
+    unblockedWave.visible = showCrossing;
+    outHead.visible = showCrossing;
+    outTrail.visible = showCrossing;
+
+    incWave.visible = showReflect;
+    refWave.visible = showReflect;
+    glint.visible = showReflect;
+    refHead.visible = showReflect;
+    refTrail.visible = showReflect;
+
+    if (showCrossing) {
+      matOut.opacity = 0.78 * crossingStrength;
+      outTrail.material.opacity = 0.75 * crossingStrength;
+      const u = (time * 0.92 + (yPos * 1.7)) % 1;
+      crossCurve.getPointAt(u, _p);
+      crossCurve.getTangentAt(u, _tan);
+      outHead.position.copy(_p);
+      outHead.quaternion.setFromUnitVectors(_up, _tan);
+      outTrail.position.copy(_p).addScaledVector(_tan, -0.025);
+    }
+    if (showReflect) {
+      matOut.opacity = 0.72 * reflectStrength;
+      matRef.opacity = 0.88 * reflectStrength;
+      refTrail.material.opacity = 0.82 * reflectStrength;
+      const u = (time * 1.15 + (yPos * 2.1)) % 1;
+      refCurve.getPointAt(u, _p);
+      refCurve.getTangentAt(u, _tan);
+      refHead.position.copy(_p);
+      refHead.quaternion.setFromUnitVectors(_up, _tan);
+      refTrail.position.copy(_p).addScaledVector(_tan, -0.025);
+      const pulse = 0.80 + 0.30 * Math.sin(time * 9.0 + yPos * 8.0);
+      glint.scale.setScalar(0.072 * pulse * reflectStrength);
+      glintMat.opacity = 0.90 * reflectStrength;
+    }
+  }
+
+  return { group, update };
+}
+
+/** Crisp 3D analog glass thermometer */
+function createThermometerProbe(xPos, zPos, scaleVal = 1.0) {
+  const g = new THREE.Group();
+  g.position.set(xPos, 0.0, zPos);
+  g.scale.setScalar(scaleVal);
+
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.064, 0.074, 0.036, 24),
+    new THREE.MeshStandardMaterial({ color: 0x262d38, metalness: 0.7, roughness: 0.35 })
+  );
+  base.position.y = 0.018;
+  base.castShadow = true;
+  g.add(base);
+
+  const glassBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.040, 0.040, 0.84, 20),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xe6f2ff, transparent: true, opacity: 0.24, roughness: 0.06, metalness: 0.0, depthWrite: false,
+    })
+  );
+  glassBody.position.y = 0.45;
+  g.add(glassBody);
+
+  const topCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.040, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 })
+  );
+  topCap.position.y = 0.87;
+  g.add(topCap);
+
+  const tickMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4 });
+  for (let k = 0; k < 5; k++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.004, 6, 20), tickMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.14 + k * 0.165;
+    g.add(ring);
+  }
+
+  const colMat = new THREE.MeshStandardMaterial({
+    color: 0xff340e, emissive: 0xff3b14, emissiveIntensity: 1.25, roughness: 0.22,
+  });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 18, 16), colMat);
+  bulb.position.y = 0.085;
+  g.add(bulb);
+
+  const colGeo = new THREE.CylinderGeometry(0.020, 0.020, 1.0, 14);
+  colGeo.translate(0, 0.5, 0);
+  const col = new THREE.Mesh(colGeo, colMat);
+  col.position.y = 0.095;
+  g.add(col);
+
+  const hotColor = new THREE.Color(0xff340e);
+  const warmColor = new THREE.Color(0xff9218);
+  const coldColor = new THREE.Color(0x0ea5e9);
+
+  function setLevel(normTemp) {
+    const v = Math.max(0.08, Math.min(1.0, normTemp));
+    col.scale.y = v * 0.72;
+    if (v > 0.55) {
+      colMat.color.lerpColors(warmColor, hotColor, (v - 0.55) / 0.45);
+      colMat.emissive.copy(colMat.color);
+      colMat.emissiveIntensity = 0.95 + (v - 0.55) * 1.1;
+    } else if (v > 0.28) {
+      colMat.color.lerpColors(coldColor, warmColor, (v - 0.28) / 0.27);
+      colMat.emissive.copy(colMat.color);
+      colMat.emissiveIntensity = 0.55 + (v - 0.28) * 1.1;
+    } else {
+      colMat.color.copy(coldColor);
+      colMat.emissive.setHex(0x0284c7);
+      colMat.emissiveIntensity = 0.85;
+    }
+  }
+
+  return { group: g, setLevel };
+}
+
+createScene({
+  background: 0x0b1322,
+  hdri: '/assets/hdri/snowy_hillside_1k.hdr',
+  envIntensity: 0.52,
+  hdriBackground: false,
+  light: createCinematicOutdoorLighting,
+  exposure: 0.96,
+  fov: 38,
+  postprocessing: {
+    bloom: { strength: 0.16, radius: 0.34, threshold: 1.32 },
+  },
+  async build({ scene, parts, sequence, lights, renderer }) {
+    const loader = new THREE.TextureLoader();
+    const wood = await loadWoodPBR(loader);
+    const sparkTex = makeSoftSparkTexture('255, 210, 120');
+    const cyanSparkTex = makeSoftSparkTexture('125, 211, 252');
+    const shadowTex = makeRadialShadowTexture();
+    const coffeeTex = makeCoffeeGradientTexture();
+    const winterTex = makeWinterBackdropTexture();
+    const studioMirrorEnv = buildStudioMirrorEnv(renderer);
+
+    if (lights.hemi) {
+      lights.hemi.color.setHex(0x9bd2ff);
+      lights.hemi.groundColor.setHex(0x2a1b12);
+      lights.hemi.intensity = 0.44;
+    }
+    if (lights.sun) {
+      lights.sun.color.setHex(0xffeed6);
+      lights.sun.intensity = 2.05;
+      lights.sun.position.set(4.5, 6.5, 5.2);
+    }
+    const warmFill = new THREE.PointLight(0xffb56b, 1.35, 8.0);
+    warmFill.position.set(-1.8, 1.7, 2.4);
+    scene.add(warmFill);
+
+    // Dual mirror rim lights for bright vertical specular edge highlights
+    const silverRimR = new THREE.PointLight(0xf0f9ff, 3.6, 3.6);
+    silverRimR.position.set(1.10, 0.92, 1.45);
+    const silverRimL = new THREE.PointLight(0xe0f2fe, 2.8, 3.6);
+    silverRimL.position.set(-1.10, 0.88, 1.35);
+    scene.add(silverRimR, silverRimL);
+
+    // Cozy Winter Wooden Table
+    const table = new THREE.Mesh(
+      new THREE.BoxGeometry(8.0, 0.32, 4.6),
+      new THREE.MeshStandardMaterial({
+        map: wood.map,
+        normalMap: wood.normalMap,
+        roughnessMap: wood.roughnessMap,
+        color: 0x9b7659,
+        roughness: 0.68,
+        metalness: 0.04,
+      })
+    );
+    table.position.set(0, -0.16, 0.1);
+    table.receiveShadow = true;
+    scene.add(table);
+
+    // Soft contact AO shadow grounding coaster firmly on wooden table (y = 0.002)
+    const tableAO = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 1.18),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.86, depthWrite: false })
+    );
+    tableAO.rotation.x = -Math.PI / 2;
+    tableAO.position.set(0, 0.003, 0);
+    scene.add(tableAO);
+
+    // Cozy dark cabin wall + painted winter twilight window backdrop
+    const backWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 8),
+      new THREE.MeshStandardMaterial({ color: 0x101827, roughness: 0.90 })
+    );
+    backWall.position.set(0, 2.6, -2.18);
+    scene.add(backWall);
+
+    const windowSky = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 3.1),
+      new THREE.MeshBasicMaterial({ map: winterTex })
+    );
+    windowSky.position.set(0, 1.65, -2.15);
+    scene.add(windowSky);
+
+    const sill = new THREE.Mesh(
+      new THREE.BoxGeometry(4.0, 0.09, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x2a1d17, roughness: 0.72 })
+    );
+    sill.position.set(0, 0.12, -2.10);
+    scene.add(sill);
+
+    const mullionMat = new THREE.MeshStandardMaterial({ color: 0x1f1612, roughness: 0.75 });
+    const mulV = new THREE.Mesh(new THREE.BoxGeometry(0.055, 3.15, 0.06), mullionMat);
+    mulV.position.set(0, 1.65, -2.12);
+    const mulH = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.055, 0.06), mullionMat);
+    mulH.position.set(0, 1.78, -2.12);
+    scene.add(mulV, mulH);
+
+    const outsideSnow = createParticleSystem(36, { color: 0xe2e8f0, size: 0.020, opacity: 0.65, style: 'mist' });
+    outsideSnow.group.position.set(-0.95, 1.4, -2.08);
+    scene.add(outsideSnow.group);
+
+    // Grounded Walnut Coaster + Soft Contact AO Shadow Ring under thermos base
+    const coaster = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.47, 0.50, 0.04, 36),
+      new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.54, metalness: 0.05 })
+    );
+    coaster.position.set(0, 0.02, 0);
+    coaster.receiveShadow = true;
+    coaster.castShadow = true;
+    scene.add(coaster);
+
+    const coasterAO = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 0.92),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.88, depthWrite: false })
+    );
+    coasterAO.rotation.x = -Math.PI / 2;
+    coasterAO.position.set(0, 0.042, 0);
+    scene.add(coasterAO);
+
+    // Stage 0 cork/wood pedestal pad supporting inner_vessel at y = 0.04..0.12 so Stage 0 never floats!
+    const stage0CorkGeo = new THREE.CylinderGeometry(0.258, 0.272, 0.080, 32, 1, false, -Math.PI / 2, Math.PI);
+    stage0CorkGeo.translate(0, 0.040, 0);
+    const stage0CorkPad = new THREE.Mesh(
+      stage0CorkGeo,
+      new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.82, metalness: 0.02 })
+    );
+    stage0CorkPad.position.set(0, 0.04, 0);
+    stage0CorkPad.castShadow = true;
+    stage0CorkPad.receiveShadow = true;
+    scene.add(stage0CorkPad);
+
+    // Load Replicad CAD cutaway assembly
+    const cadRes = await loadModel('models/thermos_parts.glb', {
+      center: false,
+      groundY: null,
+    });
+    const cadMap = {};
+    cadRes.group.traverse((c) => {
+      if (c.isMesh && c.name) cadMap[c.name] = c;
+    });
+    const findPart = (name) => cadMap[name] || null;
+
+    const innerVessel = findPart('inner_vessel');
+    const coffeeMesh = findPart('coffee_liquid');
+    const outerWall = findPart('outer_wall');
+    const vacuumSeal = findPart('vacuum_seal');
+    const vacuumNozzle = findPart('vacuum_nozzle');
+    const silverLining = findPart('silver_lining');
+    const stopperBody = findPart('stopper_body');
+    const stopperCrown = findPart('stopper_crown');
+    const stopperOring = findPart('stopper_oring');
+
+    if (innerVessel) {
+      innerVessel.material = new THREE.MeshStandardMaterial({
+        color: 0xd8cfc4,
+        roughness: 0.44,
+        metalness: 0.04,
+      });
+      innerVessel.castShadow = true;
+      innerVessel.receiveShadow = true;
+    }
+
+    // Rich translucent/glossy liquid shader on coffee_liquid with subtle animated thermal depth currents!
+    const coffeeUniforms = {
+      uTime: { value: 0 },
+      uTemp: { value: 0.88 },
+    };
+    const coffeeMat = new THREE.MeshPhysicalMaterial({
+      map: coffeeTex,
+      color: 0xffffff,
+      emissive: 0x8f2d08,
+      emissiveIntensity: 0.16,
+      roughness: 0.14,
+      metalness: 0.04,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      transparent: true,
+      opacity: 0.94,
+    });
+    coffeeMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = coffeeUniforms.uTime;
+      shader.uniforms.uTemp = coffeeUniforms.uTemp;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLocalPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocalPos = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uTime;\nuniform float uTemp;\nvarying vec3 vLocalPos;'
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           float radial = 1.0 - smoothstep(0.0, 0.24, abs(vLocalPos.x));
+           float swirl = sin(vLocalPos.y * 16.0 - uTime * 2.2 + sin(vLocalPos.x * 18.0)) * 0.5 + 0.5;
+           float depthGlow = smoothstep(0.10, 0.96, vLocalPos.y);
+           totalEmissiveRadiance += vec3(0.45, 0.16, 0.03) * (radial * 0.42 + swirl * 0.14 + depthGlow * 0.18) * uTemp;`
+        );
+    };
+    if (coffeeMesh) {
+      coffeeMesh.material = coffeeMat;
+    }
+
+    if (outerWall) {
+      outerWall.material = new THREE.MeshStandardMaterial({
+        color: 0x6e7b8c,
+        metalness: 0.86,
+        roughness: 0.28,
+        envMap: studioMirrorEnv,
+        envMapIntensity: 1.05,
+      });
+      outerWall.castShadow = true;
+      outerWall.receiveShadow = true;
+    }
+
+    if (vacuumSeal) {
+      vacuumSeal.material = new THREE.MeshStandardMaterial({
+        color: 0xd98042,
+        metalness: 0.90,
+        roughness: 0.20,
+      });
+    }
+
+    // Authentic mirror silver with studio softbox vertical chrome streaks (studioMirrorEnv!)
+    if (silverLining) {
+      silverLining.material = new THREE.MeshPhysicalMaterial({
+        color: 0xf8fbff,
+        emissive: 0x334155,
+        emissiveIntensity: 0.14,
+        metalness: 1.0,
+        roughness: 0.018,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.015,
+        envMap: studioMirrorEnv,
+        envMapIntensity: 2.35,
+      });
+    }
+
+    // Brushed graphite-titanium ribbed stopper + brushed steel crown
+    if (stopperBody) {
+      stopperBody.material = new THREE.MeshStandardMaterial({
+        color: 0x333c48,
+        metalness: 0.64,
+        roughness: 0.34,
+        envMap: studioMirrorEnv,
+        envMapIntensity: 1.35,
+      });
+      stopperBody.castShadow = true;
+    }
+    if (stopperCrown) {
+      stopperCrown.material = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.90,
+        roughness: 0.20,
+        envMap: studioMirrorEnv,
+        envMapIntensity: 1.4,
+      });
+    }
+
+    if (stopperOring) {
+      stopperOring.material = new THREE.MeshStandardMaterial({
+        color: 0xd62818,
+        metalness: 0.04,
+        roughness: 0.48,
+      });
+    }
+
+    const flaskOrigin = new THREE.Group();
+    flaskOrigin.position.set(0, 0.04, 0);
+    scene.add(flaskOrigin);
+
+    const baseGroup = new THREE.Group();
+    if (innerVessel) baseGroup.add(innerVessel);
+    if (coffeeMesh) baseGroup.add(coffeeMesh);
+
+    // Animated glossy liquid surface meniscus with concentric surface ripples + crema rim
+    const meniscusGroup = new THREE.Group();
+    const meniscusGeo = new THREE.CylinderGeometry(0.236, 0.236, 0.008, 36, 1, false, -Math.PI / 2, Math.PI);
+    const meniscusBaseY = Float32Array.from(meniscusGeo.attributes.position.array);
+    const meniscusDisc = new THREE.Mesh(
+      meniscusGeo,
+      new THREE.MeshPhysicalMaterial({
+        color: 0x5c240c,
+        roughness: 0.04,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        envMap: studioMirrorEnv,
+        envMapIntensity: 1.4,
+      })
+    );
+    const meniscusLip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.468, 0.009, 0.007),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xb46930,
+        emissive: 0x7c3410,
+        emissiveIntensity: 0.30,
+        roughness: 0.06,
+        clearcoat: 0.95,
+      })
+    );
+    meniscusLip.position.set(0, 0.001, 0.017);
+    meniscusGroup.add(meniscusDisc, meniscusLip);
+    meniscusGroup.position.y = 0.950;
+    baseGroup.add(meniscusGroup);
+
+    flaskOrigin.add(baseGroup);
+
+    const doppelwandGroup = new THREE.Group();
+    if (outerWall) doppelwandGroup.add(outerWall);
+    flaskOrigin.add(doppelwandGroup);
+    parts.doppelwand = { node: doppelwandGroup, from: [0, 1.45, 0], turn: 0 };
+
+    const vakuumGroup = new THREE.Group();
+    if (vacuumSeal) vakuumGroup.add(vacuumSeal);
+    flaskOrigin.add(vakuumGroup);
+    parts.vakuum = { node: vakuumGroup, from: [0, -0.35, 0], turn: 0 };
+
+    if (vacuumNozzle) {
+      flaskOrigin.add(vacuumNozzle);
+      vacuumNozzle.visible = false;
+    }
+
+    const silverGroup = new THREE.Group();
+    if (silverLining) silverGroup.add(silverLining);
+    flaskOrigin.add(silverGroup);
+    parts.silberbeschichtung = { node: silverGroup, from: [0, 1.15, 0], turn: 0 };
+
+    const stopperGroup = new THREE.Group();
+    if (stopperBody) stopperGroup.add(stopperBody);
+    if (stopperCrown) stopperGroup.add(stopperCrown);
+    if (stopperOring) stopperGroup.add(stopperOring);
+    flaskOrigin.add(stopperGroup);
+    parts.deckel_dichtung = { node: stopperGroup, from: [0, 1.15, 0], turn: 0.35 };
+
+    // CC0 Kettle for 0-2.2s coffee pour + CC0 contrast thermos on right
+    const [kettleRes, contrastBottleRes] = await Promise.all([
+      loadModel('/assets/models/camping_kettle/camping_kettle.glb', { targetHeight: 0.68, groundY: 0 }),
+      loadModel('/assets/models/insulated-thermos-bottle/insulated-thermos-bottle.glb', { targetHeight: 1.32, groundY: 0 }),
+    ]);
+
+    const kettle = kettleRes.group;
+    const kettleGroup = new THREE.Group();
+    kettleGroup.add(kettle);
+    kettleGroup.position.set(-0.56, 1.46, 0.04);
+    kettleGroup.rotation.z = -0.52;
+    scene.add(kettleGroup);
+
+    const contrastGroup = new THREE.Group();
+    const contrastBottle = contrastBottleRes.group;
+    contrastGroup.add(contrastBottle);
+    contrastGroup.position.set(0.66, 0.0, -0.06);
+    scene.add(contrastGroup);
+
+    // Grounded contact shadow under contrast thermos
+    const contrastAO = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.55, 0.55),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.78, depthWrite: false })
+    );
+    contrastAO.rotation.x = -Math.PI / 2;
+    contrastAO.position.set(0, 0.003, 0);
+    contrastGroup.add(contrastAO);
+
+    const contrastTherm = createThermometerProbe(0.26, 0.14, 0.80);
+    contrastTherm.setLevel(0.85);
+    contrastGroup.add(contrastTherm.group);
+
+    // Main hero thermometer grounded on left table
+    const heroTherm = createThermometerProbe(-0.54, 0.12, 0.88);
+    scene.add(heroTherm.group);
+
+    const pourStream = createPouringStream({
+      color: 0x3b1808,
+      radius: 0.018,
+      opacity: 0.96,
+      roughness: 0.10,
+      dropletCount: 10,
+    });
+    scene.add(pourStream.group);
+
+    // --- 3D Sleek Translucent Streamlines & Particle Pools ---
+
+    // 1. Sleek Translucent Heat Streamlines (14 curved ribbons replacing stiff cones!)
+    const heatStreams = [];
+    const heatStreamGroup = new THREE.Group();
+    flaskOrigin.add(heatStreamGroup);
+    for (let i = 0; i < 14; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const lane = Math.floor(i / 2); // 0..6 per side
+      const y = 0.22 + lane * 0.115;
+      const phase = (lane / 7) + (i % 2) * 0.23;
+      const st = createHeatStreamline(y, side, sparkTex);
+      heatStreamGroup.add(st.group);
+      heatStreams.push({ st, phase });
+    }
+
+    // 2. Air Convection Molecules & Soft Glow Trails (36 soft glowing particles in gap)
+    const airMols = [];
+    const airGroup = new THREE.Group();
+    flaskOrigin.add(airGroup);
+    for (let i = 0; i < 36; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const idxSide = Math.floor(i / 2);
+      const isHot = i % 3 === 0;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: isHot ? sparkTex : cyanSparkTex,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }));
+      sp.scale.setScalar(0.056);
+      airGroup.add(sp);
+      airMols.push({
+        mol: sp,
+        side,
+        yFrac: (idxSide + 0.5) / 18,
+        xPhase: (idxSide * 2.17) % (Math.PI * 2),
+        speed: 0.68 + (idxSide % 4) * 0.16,
+      });
+    }
+
+    // 3. Sleek Translucent Wavy Infrared Radiation Rays (8 rays across both left & right walls)
+    const irRays = [];
+    const irGroup = new THREE.Group();
+    flaskOrigin.add(irGroup);
+    [0.29, 0.49, 0.69, 0.89].forEach((yPos) => {
+      const rRight = createWavyIRRay(yPos, 1, sparkTex);
+      const rLeft = createWavyIRRay(yPos, -1, sparkTex);
+      irGroup.add(rRight.group, rLeft.group);
+      irRays.push(rRight, rLeft);
+    });
+
+    // 4. Steam Mist System
+    const steamTop = createParticleSystem(34, { color: 0xf1f5f9, size: 0.045, opacity: 0.60, style: 'mist' });
+    flaskOrigin.add(steamTop.group);
+    const steamTrapped = createParticleSystem(14, { color: 0xf8fafc, size: 0.034, opacity: 0.46, style: 'mist' });
+    flaskOrigin.add(steamTrapped.group);
+
+    // Camera Sequence: Symmetrically centered framing across 22.4s..44.5s (Vakuum + Silberbeschichtung)!
+    const track = sequence([
+      { t: 0.0, pos: [0.04, 1.24, 3.68], lookAt: [0.04, 0.46, 0.0], fov: 38 },
+      { t: 2.2, pos: [0.04, 1.20, 3.45], lookAt: [0.02, 0.44, 0.0], fov: 38 },
+      { t: 4.5, pos: [-0.12, 1.06, 2.78], lookAt: [-0.12, 0.44, 0.0], fov: 36 },
+      { t: 7.2, pos: [-0.12, 1.04, 2.72], lookAt: [-0.12, 0.44, 0.0], fov: 36, shake: 0.012 },
+      { t: 11.4, pos: [0.04, 1.12, 2.86], lookAt: [0.0, 0.46, 0.0], fov: 36 },
+      { t: 15.6, pos: [0.06, 1.02, 2.72], lookAt: [0.0, 0.44, 0.0], fov: 35 },
+      { t: 22.4, pos: [0.06, 0.94, 2.76], lookAt: [0.0, 0.44, 0.0], fov: 35 },
+      { t: 26.0, pos: [0.04, 0.92, 2.72], lookAt: [0.0, 0.44, 0.0], fov: 35 },
+      { t: 30.0, pos: [0.06, 0.96, 2.70], lookAt: [0.0, 0.44, 0.0], fov: 35 },
+      { t: 36.2, pos: [0.08, 0.98, 2.66], lookAt: [0.0, 0.46, 0.0], fov: 35 },
+      { t: 42.0, pos: [-0.06, 0.98, 2.68], lookAt: [0.0, 0.46, 0.0], fov: 35 },
+      { t: 45.3, pos: [0.08, 1.32, 2.76], lookAt: [0.0, 0.72, 0.0], fov: 35 },
+      { t: 49.0, pos: [0.06, 1.30, 2.82], lookAt: [0.0, 0.70, 0.0], fov: 35 },
+      { t: 51.8, pos: [-0.14, 1.24, 3.24], lookAt: [-0.04, 0.58, 0.0], fov: 37 },
+      { t: 55.2, pos: [0.04, 1.24, 3.45], lookAt: [0.0, 0.56, 0.0], fov: 38 },
+      { t: 57.96, pos: [0.04, 1.24, 3.68], lookAt: [0.04, 0.46, 0.0], fov: 38 },
+    ]);
+
+    return (time) => {
+      track(time);
+      outsideSnow.updateBurst(time, -2.0, 60.0, [0.95, 0.9, 0], { spread: 2.0, rise: -0.9, gravity: 0.0, grow: 0.1 });
+
+      // Stage 0 cork pad supports inner_vessel cleanly, retracts smoothly as outer_wall arrives (12.2..12.8s)
+      const padRetract = smooth(time, 12.1, 12.7);
+      stage0CorkPad.scale.y = Math.max(0.02, 1.0 - padRetract);
+      stage0CorkPad.visible = padRetract < 0.98;
+
+      // 0..2.2s Hook pour + contrast thermos exit
+      const exitContrast = smooth(time, 2.0, 2.8);
+      contrastGroup.position.x = 0.66 + exitContrast * 2.4;
+      contrastGroup.visible = exitContrast < 0.99;
+
+      const kettleEnter = 1 - smooth(time, 2.0, 2.8);
+      kettleGroup.position.x = -0.56 - (1 - kettleEnter) * 2.2;
+      kettleGroup.visible = kettleEnter > 0.01;
+      pourStream.update(
+        time,
+        time < 2.05,
+        new THREE.Vector3(-0.24, 1.44, 0.04),
+        new THREE.Vector3(0.0, 0.98, 0.02),
+        new THREE.Vector3(0.75, -0.45, 0)
+      );
+
+      // Coffee level fills cleanly during pour (0..1.9s) and rippled surface meniscus tracks top height
+      const fill = 0.18 + 0.82 * smooth(time, 0.0, 1.9);
+      if (coffeeMesh) {
+        coffeeMesh.scale.y = fill;
+        coffeeMesh.position.y = 0.118 * (1 - fill);
+      }
+      meniscusGroup.position.y = 0.118 + (0.950 - 0.118) * fill;
+
+      // Subtle rising surface ripples on liquid meniscus disc
+      const posAttr = meniscusGeo.attributes.position;
+      for (let idx = 0; idx < posAttr.count; idx++) {
+        const bx = meniscusBaseY[idx * 3];
+        const by = meniscusBaseY[idx * 3 + 1];
+        const bz = meniscusBaseY[idx * 3 + 2];
+        const rad = Math.hypot(bx, bz);
+        const ripple = Math.sin(rad * 42.0 - time * 5.2) * 0.0022 * smooth(rad, 0.0, 0.22);
+        posAttr.setY(idx, by + ripple);
+      }
+      posAttr.needsUpdate = true;
+      meniscusGeo.computeVertexNormals();
+
+      // Temperature state synced to real German voiceover beats
+      let temp = 0.90;
+      if (time < 1.9) temp = 0.88;
+      else if (time < 11.4) temp = THREE.MathUtils.lerp(0.88, 0.18, smooth(time, 2.4, 7.6));
+      else if (time < 24.8) temp = THREE.MathUtils.lerp(0.48, 0.34, smooth(time, 14.0, 22.4));
+      else if (time < 37.2) temp = THREE.MathUtils.lerp(0.74, 0.64, smooth(time, 26.5, 35.8));
+      else if (time < 46.3) temp = THREE.MathUtils.lerp(0.86, 0.81, smooth(time, 38.0, 45.2));
+      else temp = 0.85;
+      heroTherm.setLevel(temp);
+      coffeeUniforms.uTime.value = time;
+      coffeeUniforms.uTemp.value = temp;
+      coffeeMat.emissiveIntensity = 0.04 + temp * 0.18;
+
+      // Vacuum Pump Nozzle (docks 23.6..24.7, evacuates 24.8..27.0, retracts 27.3..28.4)
+      if (vacuumNozzle) {
+        const nozzleIn = smooth(time, 23.6, 24.7) * (1 - smooth(time, 27.3, 28.4));
+        vacuumNozzle.visible = nozzleIn > 0.02;
+        vacuumNozzle.position.y = -0.35 * (1 - nozzleIn);
+      }
+
+      // 1. Translucent Heat Streamlines (blocked at inner wall >= 26.6, fade before silver mirror 35.8..36.8)
+      const blockAtWall = smooth(time, 26.2, 27.0);
+      const stopCompletely = smooth(time, 35.8, 36.8);
+      const fade = 1 - stopCompletely;
+      heatStreams.forEach(({ st, phase }) => st.update(time, phase, fade, blockAtWall));
+
+      // 2. Soft Glowing Air Convection Particles inside double wall (evacuated cleanly 24.8..26.8s!)
+      const airPresent = smooth(time, 13.0, 13.8);
+      const evacProgress = smooth(time, 24.8, 26.8);
+      airGroup.visible = airPresent > 0.02 && evacProgress < 0.99;
+      if (airGroup.visible) {
+        airMols.forEach((m) => {
+          const theta = time * 2.2 * m.speed + m.xPhase;
+          const swirlX = 0.318 + Math.cos(theta) * 0.038;
+          const swirlY = 0.16 + ((m.yFrac + Math.sin(theta * 0.65) * 0.08 + 1.0) % 1) * 0.88;
+          if (evacProgress < 0.01) {
+            m.mol.position.set(m.side * swirlX, swirlY, 0.042);
+            m.mol.scale.setScalar(0.056);
+          } else {
+            const targetY = THREE.MathUtils.lerp(swirlY, -0.08, evacProgress);
+            const targetX = THREE.MathUtils.lerp(m.side * swirlX, 0.0, Math.pow(evacProgress, 1.5));
+            m.mol.position.set(targetX, targetY, 0.042);
+            m.mol.scale.setScalar(0.056 * Math.max(0.05, 1.0 - evacProgress));
+          }
+        });
+      }
+
+      // 3. Sleek Translucent Wavy Infrared Radiation Rays
+      const irAppear = smooth(time, 29.8, 30.6);
+      const silverReflect = smooth(time, 37.3, 38.0);
+      const crossingStrength = irAppear * (1 - silverReflect);
+      const reflectStrength = irAppear * silverReflect;
+      irGroup.visible = irAppear > 0.02;
+      irRays.forEach((r) => r.update(time, crossingStrength, reflectStrength));
+
+      // 4. Steam mist (open neck 0.4..46.8s, trapped cleanly under stopper >= 46.5s)
+      const neckOpen = 1 - smooth(time, 46.3, 46.9);
+      steamTop.group.visible = time >= 0.4 && neckOpen > 0.02;
+      if (steamTop.group.visible) {
+        steamTop.updateBurst(time, 0.4, 50.0, [0, 1.15, 0.02], { spread: 0.24, rise: 0.95 * neckOpen + 0.1, gravity: -0.1, grow: 1.4 });
+      }
+      steamTrapped.group.visible = time >= 46.3;
+      if (steamTrapped.group.visible) {
+        steamTrapped.updateBurst(time, 46.3, 59.0, [0, 0.96, 0.02], { spread: 0.14, rise: 0.14, gravity: 0.0, grow: 0.4 });
+      }
+    };
+  },
+});
+</script>
+</body>
+</html>

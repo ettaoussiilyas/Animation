@@ -1,0 +1,457 @@
+{
+  "duration": 55.68,
+  "macro": [
+    34.5,
+    43.5
+  ],
+  "story": {
+    "object": "Iglu",
+    "question": "Wie überlebst du bei minus zwanzig Grad im Schneesturm ganz ohne Holz?",
+    "answer": "Gepresste Windschnee-Blöcke in einer geneigten Spirale mit Schlussstein tragen sich durch reinen Druck, während ein tiefer Tunnel-Eingang schwere Kaltluft in der Grube fängt, Warmluft am Schlafpodest speichert und ein kleines Luftloch samt innerer Eisschicht alles stabil und atembar hält.",
+    "proof": "Im Querschnitt sinkt blaue Kaltluft sichtbar in die Eingangs-Grube ab, orange Warmluft bleibt oben auf dem Podest um Schlafsack und Laterne, feine Dampfschwaden steigen aus dem Luftloch und der Blizzard prallt an der versiegelten Eisschicht-Kuppel ab.",
+    "sources": [
+      "https://de.wikipedia.org/wiki/Iglu",
+      "https://en.wikipedia.org/wiki/Igloo",
+      "https://www.britannica.com/technology/igloo"
+    ],
+    "firstTest": "Gestrandet im Tundra-Blizzard bei -20 Grad ohne Holz stapelt man lockeren Pulverschnee zur Hütte mit flachem Dach; das lose Dach reißt sofort und stürzt ein.",
+    "steps": [
+      {
+        "part": "schneebloecke_spirale",
+        "problem": "Eine einfache Hütte aus lockerem Schnee besitzt keine Tragkraft – ihr flaches Dach bricht sofort nach innen ein.",
+        "change": [
+          "Schneide harte Windschnee-Blöcke aus der Schneewehe und schichte sie entlang einer nach innen geneigten Spirale."
+        ],
+        "retest": "Jeder Block keilt sich schräg auf dem Vorgänger ab und trägt sich selbst nach oben – doch oben bleibt die Kuppel offen.",
+        "times": [
+          12.0,
+          14.0,
+          20.8
+        ]
+      },
+      {
+        "part": "schlussstein",
+        "problem": "Solange der Scheitel offen bleibt, fehlt den Spiralringen der zentrale Gegendruck; zudem fegt unten am Bodeneingang eisiger Wind direkt herein.",
+        "change": [
+          "Klemme ganz oben einen leicht schräg geschnittenen Schlussstein passgenau in den Scheitel."
+        ],
+        "retest": "Leuchtende Druckpfeile schließen die Kuppel rein über Kompression ohne Holz oder Mörtel – doch eiskalter Wind fegt weiter flach durch die Tür.",
+        "times": [
+          22.6,
+          25.0,
+          30.2
+        ]
+      },
+      {
+        "part": "kaeltefalle",
+        "problem": "Durch einen ebenerdigen Eingang drückt der Blizzard eisige Luft direkt über den Boden bis zum Schlafplatz.",
+        "change": [
+          "Grabe den Tunnel-Eingang tiefer als den Boden zu einer Kältefalle-Grube unterhalb des erhöhten Schlafpodests."
+        ],
+        "retest": "Schwere blaue Kaltluft sinkt und staut sich in der Grube, während leichte orange Warmluft oben auf dem Podest eingeschlossen bleibt.",
+        "times": [
+          33.8,
+          35.8,
+          42.6
+        ]
+      },
+      {
+        "part": "lueftung",
+        "problem": "In der dicht geschlossenen Kuppel stauen sich Atem-CO2 und Feuchtigkeit zu gefährlicher Stickluft.",
+        "change": [
+          "Stich nahe dem Scheitel ein kleines, schräges Luftloch durch die Schneewand."
+        ],
+        "retest": "Verbrauchte Luft zieht in feinen Dampfschwaden ab und frischer Sauerstoff strömt dosiert nach – doch Wind dringt noch durch Blockfugen.",
+        "times": [
+          43.4,
+          44.6,
+          46.8
+        ]
+      },
+      {
+        "part": "eisschicht",
+        "problem": "Poröse Schnee-Fugen lassen noch Zugluft durch und können im Sturm abtragen.",
+        "change": [
+          "Lass die Innenwärme den Schnee kurz anschmelzen, sodass beim Wiedergefrieren eine dünne innere Eisschicht entsteht."
+        ],
+        "retest": "Die glatte innere Eisschicht versiegelt das fertige Iglu winddicht und stabil – drinnen bleibt es warm, während draußen der Schneesturm tobt.",
+        "times": [
+          47.1,
+          49.5,
+          52.6
+        ]
+      }
+    ],
+    "finishedAt": 52.2,
+    "reveal": 53.2,
+    "return": 54.4,
+    "captionStyle": "karaoke",
+    "captions": [
+      [
+        0.13,
+        0.43,
+        "DU BIST"
+      ],
+      [
+        0.49,
+        1.13,
+        "IM *SCHNEESTURM*"
+      ],
+      [
+        1.17,
+        2.39,
+        "GESTRANDET, MINUS"
+      ],
+      [
+        2.47,
+        3.59,
+        "*20* GRAD,"
+      ],
+      [
+        3.63,
+        3.99,
+        "WEIT UND"
+      ],
+      [
+        4.03,
+        5.13,
+        "BREIT, KEIN"
+      ],
+      [
+        5.19,
+        6.32,
+        "EINZIGER *BAUM.*"
+      ],
+      [
+        6.33,
+        7.08,
+        "AUS *LOCKEREM*"
+      ],
+      [
+        7.12,
+        8.1,
+        "SCHNEE BAUST"
+      ],
+      [
+        8.12,
+        8.46,
+        "DU EINE"
+      ],
+      [
+        8.5,
+        9.46,
+        "HÜTTE, *DOCH*"
+      ],
+      [
+        9.5,
+        10.02,
+        "DAS DACH"
+      ],
+      [
+        10.06,
+        10.92,
+        "*BRICHT* *SOFORT*"
+      ],
+      [
+        10.96,
+        11.36,
+        "ÜBER DIR"
+      ],
+      [
+        11.4,
+        12.28,
+        "EIN. DER"
+      ],
+      [
+        12.32,
+        12.78,
+        "TRICK IST"
+      ],
+      [
+        12.82,
+        14.1,
+        "HARTER *WINDSCHNEE.*"
+      ],
+      [
+        14.14,
+        14.82,
+        "DU SCHNEIDEST"
+      ],
+      [
+        14.86,
+        15.96,
+        "FESTE *BLÖCKE*"
+      ],
+      [
+        16.0,
+        16.66,
+        "UND STAPELST"
+      ],
+      [
+        16.68,
+        17.1,
+        "SIE NICHT"
+      ],
+      [
+        17.12,
+        18.08,
+        "GERADE, SONDERN"
+      ],
+      [
+        18.12,
+        18.58,
+        "IN EINER"
+      ],
+      [
+        18.62,
+        19.6,
+        "NACH *INNEN* GENEIGTEN"
+      ],
+      [
+        19.64,
+        20.76,
+        "*SPIRALE.* SO"
+      ],
+      [
+        20.84,
+        21.46,
+        "STÜTZT JEDER"
+      ],
+      [
+        21.5,
+        21.92,
+        "BLOCK DEN"
+      ],
+      [
+        21.96,
+        23.04,
+        "NÄCHSTEN. GANZ"
+      ],
+      [
+        23.08,
+        23.64,
+        "OBEN KLEMMST"
+      ],
+      [
+        23.66,
+        24.02,
+        "DU EINEN"
+      ],
+      [
+        24.07,
+        24.84,
+        "LEICHT SCHRÄGEN"
+      ],
+      [
+        24.86,
+        25.81,
+        "*SCHLUSSSTEIN* HINEIN."
+      ],
+      [
+        26.57,
+        27.11,
+        "*SOFORT* HÄLT"
+      ],
+      [
+        27.15,
+        27.57,
+        "DIE KUPPEL"
+      ],
+      [
+        27.61,
+        27.99,
+        "NUR DURCH"
+      ],
+      [
+        28.03,
+        29.31,
+        "*DRUCK.* GANZ"
+      ],
+      [
+        29.35,
+        29.89,
+        "*OHNE* HOLZ"
+      ],
+      [
+        29.93,
+        31.19,
+        "ODER MÖRTEL."
+      ],
+      [
+        31.23,
+        31.59,
+        "*DOCH* AM"
+      ],
+      [
+        31.63,
+        32.37,
+        "EINGANG FEGT"
+      ],
+      [
+        32.41,
+        33.23,
+        "*EISKALTER* *WIND*"
+      ],
+      [
+        33.27,
+        34.43,
+        "HEREIN. DARUM"
+      ],
+      [
+        34.47,
+        34.79,
+        "GRÄBST DU"
+      ],
+      [
+        34.83,
+        35.37,
+        "DEN EINGANG"
+      ],
+      [
+        35.43,
+        35.99,
+        "TIEFER ALS"
+      ],
+      [
+        36.03,
+        37.31,
+        "DEINEN SCHLAFPLATZ."
+      ],
+      [
+        37.35,
+        37.85,
+        "*KALTE* LUFT"
+      ],
+      [
+        37.89,
+        38.65,
+        "IST SCHWERER"
+      ],
+      [
+        38.67,
+        39.03,
+        "UND SINKT"
+      ],
+      [
+        39.07,
+        39.29,
+        "IN DIE"
+      ],
+      [
+        39.34,
+        40.22,
+        "*GRUBE* AB."
+      ],
+      [
+        40.23,
+        40.67,
+        "DIE *WARME*"
+      ],
+      [
+        40.7,
+        41.34,
+        "LUFT STEIGT"
+      ],
+      [
+        41.38,
+        41.86,
+        "NACH OBEN"
+      ],
+      [
+        41.9,
+        42.36,
+        "UND BLEIBT"
+      ],
+      [
+        42.38,
+        42.66,
+        "AUF DEM"
+      ],
+      [
+        42.7,
+        43.74,
+        "*PODEST.* EIN"
+      ],
+      [
+        43.76,
+        44.62,
+        "KLEINES *LUFTLOCH*"
+      ],
+      [
+        44.66,
+        45.4,
+        "OBEN VERHINDERT"
+      ],
+      [
+        45.44,
+        46.1,
+        "*STICKLUFT* DURCH"
+      ],
+      [
+        46.14,
+        47.04,
+        "DEINEN ATEM."
+      ],
+      [
+        47.06,
+        47.52,
+        "UND INNEN"
+      ],
+      [
+        47.54,
+        48.08,
+        "SCHMILZT EIN"
+      ],
+      [
+        48.12,
+        48.66,
+        "WENIG *WÄRME*"
+      ],
+      [
+        48.7,
+        49.42,
+        "DEN SCHNEE"
+      ],
+      [
+        49.46,
+        49.76,
+        "ZU EINER"
+      ],
+      [
+        49.8,
+        50.84,
+        "DÜNNEN *EISSCHICHT.*"
+      ],
+      [
+        50.88,
+        51.44,
+        "*WINDDICHT* UND"
+      ],
+      [
+        51.48,
+        52.98,
+        "STABIL. GESCHAFFT,"
+      ],
+      [
+        53.0,
+        53.34,
+        "DU HAST"
+      ],
+      [
+        53.38,
+        53.88,
+        "EIN *IGLU*"
+      ],
+      [
+        53.9,
+        54.98,
+        "GEBAUT. FOLGE"
+      ],
+      [
+        55.02,
+        55.33,
+        "*FÜR MEHR.*"
+      ]
+    ]
+  }
+}

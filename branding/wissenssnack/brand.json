@@ -1,0 +1,53 @@
+{
+  "version": "1.0",
+  "approvedDate": "2026-12-27",
+  "name": "Wissenssnack",
+  "previousName": "So funktioniert's",
+  "language": "de-DACH",
+  "tone": "Alltagsdeutsch, du",
+  "slogan": "Jeden Tag ein Snack fürs Hirn.",
+  "bio": "Jeden Tag ein Snack fürs Hirn. 🧠🍔\nWissen aus aller Welt, einfach erklärt.\nFolg uns und lern jeden Tag was Neues!",
+  "bioShort": "Jeden Tag ein Snack fürs Hirn. 🧠🍔\nWissen, kurz erklärt. Folg uns!",
+  "opening": "Dein Wissenssnack für heute:",
+  "cta": {
+    "instagram": "Mehr Futter fürs Hirn? Dann folg uns!",
+    "tiktok": "Mehr Futter fürs Hirn? Dann folg uns!",
+    "facebook": "Mehr Futter fürs Hirn? Dann folg uns!",
+    "youtube": "Mehr Futter fürs Hirn? Dann abonnier den Kanal!",
+    "master": "Mehr Futter fürs Hirn? Dann folg uns!"
+  },
+  "colors": {
+    "black": "#111111",
+    "red": "#DD0000",
+    "gold": "#FFCE00",
+    "whiteUtility": "#FFFFFF"
+  },
+  "logo": {
+    "primary": "logo/logo-dark.svg",
+    "transparent": "logo/logo-transparent.svg",
+    "avatar": "profile-pictures/profile-1080.png",
+    "horizontal": "logo/logo-horizontal-dark.svg"
+  },
+  "contentPillars": [
+    "Technik & Alltag",
+    "Natur & Wissenschaft",
+    "Mensch & Körper",
+    "Geschichte & Erfindungen"
+  ],
+  "cadenceTarget": "daily",
+  "handlesVerified": false,
+  "bannerStatus": "ready-for-upload",
+  "bannerStyle": "science-and-general-knowledge",
+  "banners": {
+    "youtube": "banners/youtube-banner.png",
+    "facebook": "banners/facebook-cover.jpg"
+  },
+  "socialAccountChangesAuthorized": false,
+  "publicationAuthorized": false,
+  "rolloutReportedByUser": true,
+  "liveAccountsVerified": false,
+  "editorialRoutes": [
+    "engineered-build-from-zero",
+    "causal-discovery"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "animation-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-Blender 3D & 2D Animation Studio (Three.js + Replicad CAD + Poly Haven CC0 + Toon Kit v5 + FFmpeg)",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "playwright-core": "^1.50.0",
+    "replicad": "^1.2.1",
+    "replicad-opencascadejs": "^1.2.1",
+    "three": "0.186.0"
+  },
+  "scripts": {
+    "test": "node --test tests/kit.test.mjs tests/studio-ui.test.mjs && python -B -m unittest discover -s tests",
+    "studio": "python -B -m factory.orchestrator.factory"
+  }
+}

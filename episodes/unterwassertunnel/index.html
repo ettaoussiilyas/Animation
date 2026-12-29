@@ -1,0 +1,735 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body{margin:0;overflow:hidden;background:#1e293b}</style>
+<script type="importmap">{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+  }
+}</script>
+<body>
+<script type="module">
+import * as T from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createParticleSystem } from '/factory/render/threejs/kit/environments/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import {
+  createPhysicsSimulation,
+  addStaticBox,
+  addDynamicSphere,
+  placeOnSurface,
+  findOverlaps,
+} from '/factory/render/threejs/kit/physics/index.js';
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const smooth = (t, a, b) => {
+  const x = clamp01((t - a) / (b - a));
+  return x * x * (3 - 2 * x);
+};
+const lerp = (a, b, t) => a + (b - a) * clamp01(t);
+
+function createWaterNormalTexture() {
+  const size = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const h = (x, y) => (
+    Math.sin(x * 0.147 + y * 0.098) * 0.45
+    + Math.cos(x * 0.245 - y * 0.196) * 0.35
+    + Math.sin(x * 0.49 + y * 0.39) * 0.20
+  );
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (h(x + 1, y) - h(x - 1, y)) * 2.4;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * 2.4;
+      const nz = 1.0;
+      const len = Math.hypot(dx, dy, nz);
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+      d[idx + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+      d[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new T.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(6, 5);
+  return tex;
+}
+
+function createSunsetLighting(scene) {
+  const hemi = new T.HemisphereLight(0xcbd5e1, 0x3b2f24, 0.58);
+  scene.add(hemi);
+  const sun = new T.DirectionalLight(0xffe0ba, 2.35);
+  sun.position.set(12, 16, 10);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 48;
+  sun.shadow.camera.left = -14;
+  sun.shadow.camera.right = 14;
+  sun.shadow.camera.top = 14;
+  sun.shadow.camera.bottom = -14;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun);
+  const rim = new T.DirectionalLight(0x93c5fd, 0.78);
+  rim.position.set(-10, 8, -12);
+  scene.add(rim);
+  return { hemi, key: sun, rim };
+}
+
+await createScene({
+  background: 0x3b4d63,
+  fov: 40,
+  exposure: 0.90,
+  light: createSunsetLighting,
+  postprocessing: null,
+  async build({ scene, parts, sequence }) {
+    const skyHdr = await new HDRLoader().loadAsync('/assets/hdri/belfast_sunset_puresky_1k.hdr');
+    skyHdr.mapping = T.EquirectangularReflectionMapping;
+    scene.background = skyHdr;
+    scene.environment = skyHdr;
+    if (scene.backgroundRotation) scene.backgroundRotation.set(-0.14, 1.85, 0);
+    scene.environmentIntensity = 0.90;
+    scene.fog = null;
+
+    const texLoader = new T.TextureLoader();
+    const loadSet = async (id, rx = 1, ry = 1) => {
+      const [map, nor, rough] = await Promise.all([
+        texLoader.loadAsync(`/assets/textures/${id}/${id}_diffuse_1k.jpg`),
+        texLoader.loadAsync(`/assets/textures/${id}/${id}_nor_gl_1k.jpg`),
+        texLoader.loadAsync(`/assets/textures/${id}/${id}_rough_1k.jpg`),
+      ]);
+      map.colorSpace = T.SRGBColorSpace;
+      for (const t of [map, nor, rough]) {
+        t.wrapS = t.wrapT = T.RepeatWrapping;
+        t.repeat.set(rx, ry);
+      }
+      return { map, normalMap: nor, roughnessMap: rough };
+    };
+
+    const [rustPBR, concretePBR, sandPBR, asphaltPBR] = await Promise.all([
+      loadSet('corrugated_iron', 2.2, 1.8),
+      loadSet('brushed_concrete', 2.0, 1.5),
+      loadSet('coast_sand_rocks_02', 7.0, 3.5),
+      loadSet('asphalt_02', 3.0, 1.5),
+    ]);
+
+    const stage = new T.Group();
+    scene.add(stage);
+
+    // Load REAL high-detail CC0/MIT models (Ferrari 458, 20k-tri Cargo Ship, 20k-tri Crane Barge, Concrete Barrier) + CAD cutaways
+    const [spundRes, strebenRes, tunnelRes, carRes, shipRes, craneRes, pumpRes, barrierRes] = await Promise.all([
+      loadModel('models/spundwand.glb', { targetHeight: 3.85, groundY: 0 }),
+      loadModel('models/querstreben.glb', { targetWidth: 5.0, center: true }),
+      loadModel('models/tunnelsegment.glb', { targetWidth: 5.4, groundY: 0 }),
+      loadModel('/assets/models/ferrari_car/ferrari_car.glb', { targetHeight: 0.72, groundY: 0 }),
+      loadModel('/assets/models/cargo_ship/cargo_ship.glb', { targetHeight: 1.55, groundY: 0 }),
+      loadModel('/assets/models/crane_barge/crane_barge.glb', { targetHeight: 4.5, groundY: 0 }),
+      loadModel('models/pump_pipe.glb', { targetHeight: 3.65, groundY: 0 }),
+      loadModel('/assets/models/concrete_road_barrier/concrete_road_barrier.glb', { targetWidth: 1.35, groundY: 0 }),
+    ]);
+
+    const spundProto = spundRes.group;
+    const strebenProto = strebenRes.group;
+    const tunnelProto = tunnelRes.group;
+    const pumpProto = pumpRes.group;
+    const barrierProto = barrierRes.group;
+
+    // Orient Ferrari along +X inside a wrapper rig (carRes.size.z > size.x -> rotate -PI/2 around Y)
+    const carRig = new T.Group();
+    const carMesh = carRes.group;
+    if (carRes.size.z > carRes.size.x) {
+      carMesh.rotation.y = -Math.PI / 2;
+    }
+    carRig.add(carMesh);
+    stage.add(carRig);
+
+    const shipRig = new T.Group();
+    const shipMesh = shipRes.group;
+    shipRig.add(shipMesh);
+    stage.add(shipRig);
+
+    const craneBarge = craneRes.group;
+    craneBarge.visible = false;
+    stage.add(craneBarge);
+
+    // Apply Poly Haven 1K PBR materials to CAD cutaways
+    spundProto.traverse((o) => {
+      if (o.isMesh && o.material?.name === 'sheet_piles_mat') {
+        o.material = new T.MeshStandardMaterial({
+          ...rustPBR,
+          color: 0xd6cbc2,
+          metalness: 0.68,
+          roughness: 0.62,
+        });
+      }
+    });
+
+    let gasketMesh = null;
+    let tunnelAsphaltMesh = null;
+    tunnelProto.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.material?.name === 'concrete_shell_mat') {
+        o.material = new T.MeshStandardMaterial({
+          ...concretePBR,
+          color: 0xc8cdd2,
+          metalness: 0.04,
+          roughness: 0.88,
+        });
+      } else if (o.material?.name === 'asphalt_deck_mat') {
+        o.material = new T.MeshStandardMaterial({
+          ...asphaltPBR,
+          color: 0x9ca3af,
+          metalness: 0.04,
+          roughness: 0.90,
+        });
+      } else if (o.material?.name === 'rubber_gasket_mat') {
+        gasketMesh = o;
+      } else if (o.material?.name === 'led_strip_mat') {
+        o.material.emissive = new T.Color(0xffcf6e);
+        o.material.emissiveIntensity = 1.6;
+      }
+    });
+
+    // --- 1. Seabed + Coastal Cliffs & Asphalt Highway (Surface array for Raycaster!) ---
+    const seabedMat = new T.MeshStandardMaterial({ ...sandPBR, color: 0xc5b8a5, roughness: 0.94, metalness: 0.02 });
+    const seabed = new T.Mesh(new T.BoxGeometry(30, 0.72, 18), seabedMat);
+    seabed.position.set(0, -0.36, 0);
+    seabed.receiveShadow = true;
+    stage.add(seabed);
+
+    const cliffMat = new T.MeshStandardMaterial({ ...concretePBR, color: 0x7a7670, roughness: 0.92 });
+    const grassMat = new T.MeshStandardMaterial({ ...sandPBR, color: 0x4f7a3e, roughness: 0.90 });
+    const asphaltRoadMat = new T.MeshStandardMaterial({ ...asphaltPBR, color: 0x8d959e, roughness: 0.92 });
+
+    const driveSurfacesOpen = [];
+    for (const side of [-1, 1]) {
+      const bank = new T.Mesh(new T.BoxGeometry(8.2, 3.30, 16.0), cliffMat);
+      bank.position.set(side * 11.4, 1.65, 0);
+      bank.receiveShadow = true;
+      bank.castShadow = true;
+      stage.add(bank);
+
+      const turf = new T.Mesh(new T.BoxGeometry(8.3, 0.24, 16.1), grassMat);
+      turf.position.set(side * 11.4, 3.40, 0);
+      turf.receiveShadow = true;
+      stage.add(turf);
+
+      // Realistic 31-degree coastal highway ramp from |x|=7.3 (y=3.48) smoothly down to seabed |x|=2.7 (y=0.08)
+      const ramp = new T.Mesh(new T.BoxGeometry(5.85, 0.28, 3.15), asphaltRoadMat);
+      ramp.position.set(side * 4.95, 1.76, 0.12);
+      ramp.rotation.z = side * 0.63;
+      ramp.receiveShadow = true;
+      ramp.castShadow = true;
+      stage.add(ramp);
+      driveSurfacesOpen.push(ramp);
+
+      // Earth abutment tucked strictly underneath upper half of ramp
+      const underRamp = new T.Mesh(new T.BoxGeometry(2.6, 1.4, 3.05), cliffMat);
+      underRamp.position.set(side * 6.5, 0.70, 0.12);
+      underRamp.receiveShadow = true;
+      stage.add(underRamp);
+
+      const topRoad = new T.Mesh(new T.BoxGeometry(8.0, 0.14, 3.1), asphaltRoadMat);
+      topRoad.position.set(side * 11.2, 3.52, 0.12);
+      topRoad.receiveShadow = true;
+      stage.add(topRoad);
+      driveSurfacesOpen.push(topRoad);
+
+      for (const bx of [7.8, 9.5]) {
+        const b = barrierProto.clone();
+        b.position.set(side * bx, 3.59, -1.25);
+        stage.add(b);
+      }
+    }
+
+    const centerRoad = new T.Mesh(new T.BoxGeometry(6.2, 0.12, 2.85), asphaltRoadMat);
+    centerRoad.position.set(0, 0.05, 0.12);
+    centerRoad.receiveShadow = true;
+    stage.add(centerRoad);
+    driveSurfacesOpen.push(centerRoad);
+
+    const lineMat = new T.MeshBasicMaterial({ color: 0xfacc15 });
+    for (let lx = -2.4; lx <= 2.4; lx += 0.8) {
+      const dash = new T.Mesh(new T.BoxGeometry(0.42, 0.02, 0.10), lineMat);
+      dash.position.set(lx, 0.12, 0.12);
+      stage.add(dash);
+    }
+
+    // --- 2. Deep Emerald-Teal Ocean Cutaway + Normal-Mapped Ripples + Fish ---
+    const waveNormal = createWaterNormalTexture();
+    const waterMat = new T.MeshPhysicalMaterial({
+      color: 0x054a5e,
+      attenuationColor: new T.Color(0x022c38),
+      attenuationDistance: 4.5,
+      roughness: 0.12,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const waveMat = new T.MeshPhysicalMaterial({
+      color: 0x0c6b82,
+      normalMap: waveNormal,
+      normalScale: new T.Vector2(0.55, 0.55),
+      roughness: 0.09,
+      metalness: 0.14,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
+      transparent: true,
+      opacity: 0.84,
+      side: T.DoubleSide,
+    });
+
+    const oceanGroup = new T.Group();
+    stage.add(oceanGroup);
+
+    const backWater = new T.Mesh(new T.BoxGeometry(14.8, 3.3, 9.0), waterMat);
+    backWater.position.set(0, 1.65, -6.35);
+    backWater.renderOrder = 2;
+    oceanGroup.add(backWater);
+
+    const rightWater = new T.Mesh(new T.BoxGeometry(4.6, 3.3, 3.7), waterMat);
+    rightWater.position.set(5.0, 1.65, 0);
+    rightWater.renderOrder = 2;
+    oceanGroup.add(rightWater);
+
+    const leftSideWater = new T.Mesh(new T.BoxGeometry(4.6, 3.3, 3.7), waterMat);
+    leftSideWater.position.set(-5.0, 1.65, 0);
+    leftSideWater.renderOrder = 2;
+    leftSideWater.visible = false;
+    oceanGroup.add(leftSideWater);
+
+    const trenchWater = new T.Mesh(new T.BoxGeometry(5.5, 3.3, 3.7), waterMat.clone());
+    trenchWater.position.set(0, 1.65, 0);
+    trenchWater.renderOrder = 2;
+    oceanGroup.add(trenchWater);
+
+    const waveGeo = new T.PlaneGeometry(14.8, 12.7, 40, 30);
+    waveGeo.rotateX(-Math.PI / 2);
+    const waveBase = Float32Array.from(waveGeo.attributes.position.array);
+    const waveSurf = new T.Mesh(waveGeo, waveMat);
+    waveSurf.position.set(0, 3.3, -4.5);
+    waveSurf.receiveShadow = true;
+    oceanGroup.add(waveSurf);
+
+    const fishes = [];
+    const fishMat = new T.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.35, metalness: 0.55 });
+    for (let i = 0; i < 12; i++) {
+      const fish = new T.Group();
+      const body = new T.Mesh(new T.SphereGeometry(0.11, 8, 6), fishMat);
+      body.scale.set(1.9, 0.72, 0.45);
+      const tail = new T.Mesh(new T.ConeGeometry(0.08, 0.17, 4), fishMat);
+      tail.position.x = -0.22;
+      tail.rotation.z = -Math.PI / 2;
+      fish.add(body, tail);
+      const dir = i % 2 === 0 ? 1 : -1;
+      if (dir < 0) fish.rotation.y = Math.PI;
+      const bz = -2.4 - (i % 5) * 0.75;
+      const by = 0.8 + (i % 4) * 0.55;
+      const bx = ((i * 1.5) % 9.0) - 4.5;
+      fish.position.set(bx, by, bz);
+      oceanGroup.add(fish);
+      fishes.push({ mesh: fish, dir, speed: 0.55 + (i % 3) * 0.22, bx, by, bz });
+    }
+
+    // --- 3. Boulder Dike + Rapier3D Physics Washout & Ballast ---
+    const dikeGroup = new T.Group();
+    stage.add(dikeGroup);
+    const boulderMat = new T.MeshStandardMaterial({ ...sandPBR, color: 0x9c8e7c, roughness: 0.94 });
+    const baseRockGeo = new T.DodecahedronGeometry(0.38, 1);
+    for (let i = 0; i < 16; i++) {
+      const b = new T.Mesh(baseRockGeo, boulderMat);
+      const row = Math.floor(i / 6);
+      const bz = -1.25 + (i % 6) * 0.52 + (row % 2) * 0.14;
+      const bx = -1.78 + (row === 0 ? ((i % 2) - 0.5) * 0.34 : 0.0);
+      const by = 0.28 + row * 0.42;
+      b.scale.set(0.95 + (i % 3) * 0.18, 0.78 + (i % 2) * 0.22, 1.05);
+      b.rotation.set(i * 0.7, i * 1.1, i * 0.4);
+      b.position.set(bx, by, bz);
+      b.castShadow = true;
+      b.receiveShadow = true;
+      dikeGroup.add(b);
+    }
+
+    const washRocks = [];
+    const ballastRocks = [];
+    for (let i = 0; i < 14; i++) {
+      const m = new T.Mesh(new T.DodecahedronGeometry(0.20, 1), boulderMat);
+      m.scale.set(1.15, 0.85, 1.0);
+      m.castShadow = true;
+      m.visible = false;
+      stage.add(m);
+      washRocks.push(m);
+    }
+    const ballastMat = new T.MeshStandardMaterial({ ...sandPBR, color: 0x8b8680, roughness: 0.95 });
+    for (let i = 0; i < 24; i++) {
+      const m = new T.Mesh(new T.DodecahedronGeometry(0.18, 1), ballastMat);
+      m.scale.set(1.3, 0.75, 1.1);
+      m.castShadow = true;
+      m.visible = false;
+      stage.add(m);
+      ballastRocks.push(m);
+    }
+
+    const sim = await createPhysicsSimulation(({ RAPIER, world, bind }) => {
+      addStaticBox(RAPIER, world, [15, 0.5, 9], [0, -0.5, 0]);
+      // Tunnel roof collider + invisible front/back parapet walls keep ballast strictly on roof!
+      const roofCol = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(2.7, 0.15, 1.55).setTranslation(0, 2.38, 0)
+      );
+      const frontCurb = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(2.7, 0.8, 0.12).setTranslation(0, 3.0, 1.32)
+      );
+      const backCurb = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(2.7, 0.8, 0.12).setTranslation(0, 3.0, -1.32)
+      );
+      const leftCurb = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.12, 0.8, 1.5).setTranslation(-2.45, 3.0, 0)
+      );
+      const rightCurb = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.12, 0.8, 1.5).setTranslation(2.45, 3.0, 0)
+      );
+      for (const c of [roofCol, frontCurb, backCurb, leftCurb, rightCurb]) c.setEnabled(false);
+
+      const dynWash = washRocks.map((mesh, idx) => {
+        const rb = addDynamicSphere(RAPIER, world, 0.20, [
+          -1.78 + ((idx % 3) - 1) * 0.24,
+          0.95 + Math.floor(idx / 5) * 0.32,
+          -1.0 + (idx % 5) * 0.48,
+        ], { restitution: 0.22, friction: 0.65 });
+        rb.setEnabled(false);
+        bind(rb, mesh);
+        return rb;
+      });
+
+      const dynBallast = ballastRocks.map((mesh, idx) => {
+        const rx = -2.0 + ((idx * 0.67) % 4.0);
+        const rz = -0.95 + ((idx * 0.71) % 1.85);
+        const ry = 4.6 + (idx % 5) * 0.40 + Math.floor(idx / 8) * 0.48;
+        const rb = addDynamicSphere(RAPIER, world, 0.17, [rx, ry, rz], { restitution: 0.08, friction: 0.95 });
+        rb.setEnabled(false);
+        bind(rb, mesh);
+        return rb;
+      });
+
+      let waveHit = false;
+      let ballastDropped = false;
+      return (t) => {
+        if (!waveHit && t >= 8.6) {
+          waveHit = true;
+          dynWash.forEach((rb, idx) => {
+            rb.setEnabled(true);
+            rb.applyImpulse({ x: -0.28 - (idx % 3) * 0.08, y: 0.20, z: (idx % 2 === 0 ? 0.12 : -0.12) }, true);
+          });
+        }
+        if (!ballastDropped && t >= 48.8) {
+          ballastDropped = true;
+          for (const c of [roofCol, frontCurb, backCurb, leftCurb, rightCurb]) c.setEnabled(true);
+          dynBallast.forEach((rb) => { rb.setEnabled(true); });
+        }
+      };
+    });
+
+    // --- 4. Step 1 Part (`spundwand`): Rusty Sheet Piles + Retractable Dewatering Pumps ---
+    const spundGroup = new T.Group();
+    stage.add(spundGroup);
+    const backSheet = spundProto.clone();
+    backSheet.position.set(0, -0.35, -1.75);
+    spundGroup.add(backSheet);
+
+    const frontWingL = spundProto.clone();
+    frontWingL.scale.x = 0.16;
+    frontWingL.position.set(-2.78, -0.35, 1.75);
+    spundGroup.add(frontWingL);
+
+    const frontWingR = spundProto.clone();
+    frontWingR.scale.x = 0.16;
+    frontWingR.position.set(2.78, -0.35, 1.75);
+    spundGroup.add(frontWingR);
+
+    // Dewatering pipes retract cleanly BEFORE tunnel descends (`t = 31.8..33.6`) -> ZERO piercing!
+    const pumpL = pumpProto.clone();
+    pumpL.position.set(-1.4, 0.2, -1.55);
+    const pumpR = pumpProto.clone();
+    pumpR.position.set(1.4, 0.2, -1.55);
+    spundGroup.add(pumpL, pumpR);
+
+    parts.spundwand = { node: spundGroup, from: [0, 5.8, 0], turn: 0 };
+
+    // --- 5. Step 2 Part (`querstreben`): Positioned at y = 2.95 (0.5m clean clearance ABOVE tunnel roof!) ---
+    const strebenGroup = new T.Group();
+    stage.add(strebenGroup);
+    const strebenMesh = strebenProto.clone();
+    strebenMesh.position.set(0, 2.95, 0);
+    strebenGroup.add(strebenMesh);
+    parts.querstreben = { node: strebenGroup, from: [0, 4.8, 0], turn: 0 };
+
+    // --- 6. Step 3 Part (`tunnelsegment`): Floating -> Ballast Tank Flooding -> Sinking -> Pressure Seal! ---
+    const tunnelGroup = new T.Group();
+    stage.add(tunnelGroup);
+    const tunnelMover = new T.Group();
+    tunnelGroup.add(tunnelMover);
+    const tunnelMesh = tunnelProto.clone();
+    tunnelMesh.traverse((o) => {
+      if (o.isMesh && o.name.includes('asphalt_deck')) tunnelAsphaltMesh = o;
+      if (o.isMesh && o.name.includes('rubber_gasket')) gasketMesh = o;
+    });
+    tunnelMover.add(tunnelMesh);
+
+    // Two visible translucent ballast tanks along tunnel ends so viewers SEE water flooding them to sink the tube!
+    const tankGlassMat = new T.MeshPhysicalMaterial({
+      color: 0xe2e8f0, transparent: true, opacity: 0.28, roughness: 0.1, depthWrite: false,
+    });
+    const tankWaterMat = new T.MeshStandardMaterial({
+      color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.2,
+    });
+    const makeBallastGauge = (xPos) => {
+      const wrap = new T.Group();
+      wrap.position.set(xPos, 0.35, 1.38);
+      const glass = new T.Mesh(new T.BoxGeometry(0.32, 1.45, 0.22), tankGlassMat);
+      glass.position.y = 0.725;
+      const fill = new T.Mesh(new T.BoxGeometry(0.26, 1.40, 0.18), tankWaterMat);
+      fill.position.y = 0.70;
+      wrap.add(glass, fill);
+      tunnelMover.add(wrap);
+      return fill;
+    };
+    const ballastFillL = makeBallastGauge(-2.15);
+    const ballastFillR = makeBallastGauge(2.15);
+
+    const tunnelLight = new T.PointLight(0xffd78a, 0.0, 6.8, 1.4);
+    tunnelLight.position.set(0, 1.72, 0.1);
+    tunnelMover.add(tunnelLight);
+
+    // 3D Ocean Pressure Arrows pushing rubber Gina gasket shut during reveal (`44.0..48.2s`)
+    const pressureArrows = new T.Group();
+    const arrowMat = new T.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.85 });
+    for (const ay of [0.65, 1.25, 1.85]) {
+      const arr = new T.Group();
+      const shaft = new T.Mesh(new T.CylinderGeometry(0.055, 0.055, 0.65, 10), arrowMat);
+      shaft.rotation.z = Math.PI / 2;
+      const tip = new T.Mesh(new T.ConeGeometry(0.14, 0.28, 10), arrowMat);
+      tip.rotation.z = -Math.PI / 2;
+      tip.position.x = 0.42;
+      arr.add(shaft, tip);
+      arr.position.set(-3.15, ay, 0.2);
+      pressureArrows.add(arr);
+    }
+    pressureArrows.visible = false;
+    tunnelMover.add(pressureArrows);
+
+    parts.tunnelsegment = { node: tunnelGroup, from: [0, 5.5, 0], turn: 0 };
+
+    // Post-tunnel drive surfaces include the EXACT visible asphalt_deck mesh inside tunnelMover (0.0mm sink!)
+    const driveSurfacesTunnel = tunnelAsphaltMesh
+      ? [...driveSurfacesOpen, tunnelAsphaltMesh]
+      : driveSurfacesOpen;
+
+    // --- 7. Water Splash & Dewatering Jets ---
+    const splashFX = createParticleSystem(46, { color: 0xe0f2fe, size: 0.11, opacity: 0.85 });
+    const pumpJetL = createParticleSystem(30, { color: 0xf0f9ff, size: 0.09, opacity: 0.82 });
+    const pumpJetR = createParticleSystem(30, { color: 0xf0f9ff, size: 0.09, opacity: 0.82 });
+    stage.add(splashFX.group, pumpJetL.group, pumpJetR.group);
+
+    // --- 8. Multi-Shot Camera Sequence synced to 60.0s German Voiceover ---
+    const camTrack = sequence([
+      { t: 0.0,  pos: [-3.0, 5.8, 15.6], lookAt: [-2.6, 2.0, -0.3], fov: 42 },
+      { t: 6.2,  pos: [-1.8, 4.8, 12.4], lookAt: [-2.2, 1.4, 0.0],  fov: 38 },
+      { t: 10.0, pos: [-0.4, 4.8, 11.8], lookAt: [-1.6, 1.5, 0.0],  fov: 38, shake: 0.06 },
+      { t: 13.0, pos: [1.5, 5.8, 13.8],  lookAt: [0.0, 2.2, -0.8],  fov: 40, shake: 0.08 },
+      { t: 19.4, pos: [3.1, 4.8, 9.0],   lookAt: [0.0, 1.9, -0.6],  fov: 35 },
+      { t: 23.6, pos: [1.8, 5.2, 12.2],  lookAt: [0.0, 2.1, -0.4],  fov: 38, shake: 0.05 },
+      { t: 29.2, pos: [2.4, 5.4, 11.6],  lookAt: [0.0, 2.6, -1.8],  fov: 37, shake: 0.06 },
+      // 35.5s: Tube floats on top of ocean -> ballast tanks flood -> sinks to seabed
+      { t: 35.5, pos: [1.2, 5.2, 12.6],  lookAt: [0.0, 2.2, -0.2],  fov: 39 },
+      { t: 40.8, pos: [1.0, 4.4, 11.4],  lookAt: [0.0, 1.5, 0.0],   fov: 36, shake: 0.04 },
+      // 45.2s: UNOBSTRUCTED REVEAL MACRO on left black EPDM rubber gasket + hydraulic pressure arrows!
+      { t: 45.2, pos: [-0.6, 1.9, 6.4],  lookAt: [-2.0, 1.25, 0.1], fov: 32 },
+      // 52.5s: Eye-level view as Ferrari drives dry through lit cutaway tunnel!
+      { t: 52.8, pos: [1.8, 1.8, 8.0],   lookAt: [0.0, 1.2, 0.0],   fov: 34 },
+      // 57.5s: Return wide ocean view — container ship above, Ferrari dry below!
+      { t: 57.5, pos: [-1.2, 5.6, 15.0], lookAt: [0.0, 2.0, -0.6],  fov: 42 },
+      { t: 60.5, pos: [-1.2, 5.6, 15.0], lookAt: [0.0, 2.0, -0.6],  fov: 42 },
+    ]);
+
+    let _overlapChecked = false;
+
+    return (t) => {
+      camTrack(t);
+      sim.stepTo(t);
+      ballastRocks.forEach((m) => { m.visible = t >= 48.8; });
+      washRocks.forEach((m) => { m.visible = t >= 8.6 && t < 13.5; });
+
+      // Choppy ocean wave normal map & vertex swell
+      waveNormal.offset.x = t * 0.06;
+      waveNormal.offset.y = t * 0.04;
+      const wPos = waveGeo.attributes.position;
+      const stormBoost = smooth(t, 8.2, 11.2) * (1 - smooth(t, 12.2, 13.8))
+        + smooth(t, 29.0, 32.0) * (1 - smooth(t, 33.0, 34.5));
+      const amp = 0.06 + stormBoost * 0.14;
+      for (let i = 0; i < wPos.count; i++) {
+        const ix = i * 3;
+        wPos.array[ix + 1] = Math.sin(waveBase[ix] * 1.1 + t * 2.8) * amp + Math.cos(waveBase[ix + 2] * 1.3 + t * 2.1) * amp * 0.7;
+      }
+      wPos.needsUpdate = true;
+      waveGeo.computeVertexNormals();
+
+      // Crane Barge builds sheet piles & braces (10.8..24.2s), then sails cleanly away BEFORE Cargo Ship arrives (`t=25.5`)!
+      craneBarge.visible = t >= 10.8 && t < 25.4;
+      if (craneBarge.visible) {
+        const enterX = lerp(7.8, 1.8, smooth(t, 10.8, 12.5));
+        const exitX = lerp(0.0, 9.5, smooth(t, 23.8, 25.3));
+        craneBarge.position.set(enterX + exitX, 3.05 + Math.sin(t * 1.6) * 0.05, -5.2);
+        craneBarge.rotation.z = Math.sin(t * 1.3) * 0.015;
+        craneBarge.rotation.y = -1.2 + smooth(t, 21.5, 23.6) * 0.35;
+      }
+
+      // Gravel dike washes away at t=8.6..10.6
+      const dikeRemain = 1 - smooth(t, 8.6, 10.6);
+      dikeGroup.scale.setScalar(Math.max(0.001, dikeRemain));
+      dikeGroup.visible = dikeRemain > 0.02;
+
+      // Dewatering pipes retract cleanly BEFORE tunnel lowers (t = 31.8..33.6) -> zero clipping!
+      const retractPumps = smooth(t, 31.8, 33.6);
+      pumpL.position.y = lerp(0.2, 5.4, retractPumps);
+      pumpR.position.y = lerp(0.2, 5.4, retractPumps);
+      pumpL.visible = pumpR.visible = t < 33.7;
+
+      // Trench water choreography:
+      // 0..8.6: held behind dike -> 8.6..10.6: floods -> 14.5..17.2: pumped dry ->
+      // 33.5..35.0: trench temporarily flooded to float the hollow concrete tube! ->
+      // 37.2..41.5: ballast sinks tube -> 42.2..44.0: water pumped from beneath/inside ->
+      // 49.5..52.0: ocean restored cleanly ABOVE concrete roof!
+      leftSideWater.visible = t >= 9.2;
+      const surgeLeft = smooth(t, 8.6, 10.4);
+      const drain1 = smooth(t, 14.5, 17.0);
+      const floodFloat = smooth(t, 33.2, 34.8) * (1 - smooth(t, 41.8, 43.8));
+      const postTunnel = smooth(t, 49.5, 52.0);
+
+      if (postTunnel > 0.01) {
+        const h = lerp(0.05, 1.02, postTunnel);
+        trenchWater.visible = true;
+        trenchWater.scale.set(1, h / 3.3, 1);
+        trenchWater.position.set(0, 2.30 + h / 2, 0);
+      } else {
+        const fillLevel = clamp01((1 - drain1) + floodFloat * 0.85);
+        const wSpan = lerp(4.2, 5.5, surgeLeft);
+        trenchWater.visible = fillLevel > 0.02;
+        trenchWater.scale.set(wSpan / 5.5, Math.max(0.001, fillLevel), 1);
+        trenchWater.position.set(lerp(0.65, 0.0, surgeLeft), (3.3 * fillLevel) / 2, 0);
+      }
+
+      // Swimming fish
+      fishes.forEach((f, idx) => {
+        const span = 4.5;
+        const x = ((f.bx + f.dir * t * f.speed + span * 10) % (span * 2)) - span;
+        f.mesh.position.x = x;
+        f.mesh.position.y = f.by + Math.sin(t * 3.0 + idx) * 0.06;
+      });
+
+      // Step 1 steel wall flex (17.8..23.5s)
+      const bow = smooth(t, 17.8, 20.8) * (1 - smooth(t, 23.0, 23.7));
+      backSheet.rotation.x = bow * 0.19;
+      frontWingL.rotation.x = -bow * 0.19;
+      frontWingR.rotation.x = -bow * 0.19;
+
+      // Step 3 "AHA!" mechanism: Floating hollow tube -> ballast water floods gauges -> sinks to seabed -> pressure seals gasket!
+      const floatHeight = (1 - smooth(t, 37.3, 41.6)) * (1.72 + Math.sin(t * 2.4) * 0.05);
+      tunnelMover.position.y = t >= 34.4 ? floatHeight : 0;
+
+      const ballastFrac = smooth(t, 37.3, 41.2);
+      for (const fill of [ballastFillL, ballastFillR]) {
+        fill.visible = ballastFrac > 0.02;
+        fill.scale.y = Math.max(0.01, ballastFrac);
+        fill.position.y = (1.40 * ballastFrac) / 2;
+      }
+
+      // Hydraulic pressure arrows press rubber gasket watertight (44.0..48.2s)
+      const pressPulse = smooth(t, 44.0, 45.0) * (1 - smooth(t, 48.2, 48.9));
+      pressureArrows.visible = pressPulse > 0.02;
+      pressureArrows.position.x = Math.sin(t * 8.0) * 0.08 + pressPulse * 0.18;
+      if (gasketMesh) {
+        const squeeze = smooth(t, 45.5, 47.2);
+        gasketMesh.scale.x = lerp(1.15, 0.85, squeeze);
+      }
+      tunnelLight.intensity = lerp(0.0, 3.2, smooth(t, 43.2, 45.5));
+
+      // Water splashes & dewatering jets
+      if (t >= 8.6 && t < 11.2) {
+        splashFX.updateBurst(t, 8.6, 11.2, [-1.8, 1.0, 0.2], { spread: 1.4, rise: 2.0 });
+      } else if (t >= 12.2 && t < 13.8) {
+        splashFX.updateBurst(t, 12.2, 13.8, [0.0, 2.6, -1.6], { spread: 2.2, rise: 1.6 });
+      } else {
+        splashFX.updateBurst(t, 30.2, 32.0, [0.0, 3.1, 0.0], { spread: 1.7, rise: 1.7 });
+      }
+      pumpJetL.updateBurst(t, 14.5, 17.2, [-1.4, 3.4, -2.7], { spread: 0.7, rise: 0.8, gravity: 2.4 });
+      pumpJetR.updateBurst(t, 14.5, 17.2, [1.4, 3.4, -2.7], { spread: 0.7, rise: 0.8, gravity: 2.4 });
+
+      // REAL RAYCASTER SURFACE PLACEMENT FOR FERRARI (ZERO RAMP SINKING!)
+      let carX = -5.4;
+      let useTunnelDeck = false;
+      if (t < 11.2) {
+        const p = smooth(t, 0.0, 7.2);
+        const recoil = smooth(t, 8.5, 9.6) * 0.65;
+        carX = lerp(-4.8, -3.1, p) - recoil;
+      } else if (t < 24.0) {
+        const p = smooth(t, 16.5, 20.0);
+        carX = lerp(-4.8, -0.2, p);
+      } else if (t < 50.0) {
+        carX = -7.8;
+      } else {
+        useTunnelDeck = true;
+        const loopT = ((t - 50.0) % 5.8) / 5.8;
+        carX = lerp(-7.8, 7.8, loopT);
+      }
+      placeOnSurface(
+        carRig,
+        useTunnelDeck ? driveSurfacesTunnel : driveSurfacesOpen,
+        carX,
+        0.12,
+        { alignSlope: true, headingAxis: new T.Vector3(1, 0, 0), yOffset: 0.005 }
+      );
+
+      // Continuous anti-clip check across dynamic actors (barge vs ship, tunnel vs braces/pumps)
+      const hits = findOverlaps({
+        craneBarge,
+        cargoShip: shipRig,
+        tunnelsegment: tunnelMover,
+        querstreben: strebenGroup,
+      }, 0.08);
+      if (hits.length && !_overlapChecked) {
+        _overlapChecked = true;
+        console.warn('Overlap detected at t=' + t.toFixed(2), JSON.stringify(hits));
+      }
+
+      // REAL 20k-TRI CARGO CONTAINER SHIP choreography (-Z -> +Z)
+      if (t < 25.5) {
+        shipRig.visible = false;
+      } else if (t < 33.5) {
+        shipRig.visible = true;
+        const approach = smooth(t, 25.5, 28.8);
+        const bump = smooth(t, 28.8, 29.5) * 0.35;
+        shipRig.position.set(-0.2, 3.05 + Math.sin(t * 2.5) * 0.05, lerp(-6.6, -4.35, approach) - bump);
+        shipRig.rotation.set((approach > 0.95 ? 0.05 : 0), 0, Math.sin(t * 2.2) * 0.02);
+      } else if (t < 51.0) {
+        shipRig.visible = true;
+        shipRig.position.set(-0.2, 3.05 + Math.sin(t * 2.2) * 0.04, -5.8);
+        shipRig.rotation.set(0, 0, Math.sin(t * 2.0) * 0.015);
+      } else {
+        shipRig.visible = true;
+        const sail = smooth(t, 51.0, 59.8);
+        shipRig.position.set(-0.2, 3.08 + Math.sin(t * 2.4) * 0.05, lerp(-5.8, 0.5, sail));
+        shipRig.rotation.set(0, 0, Math.sin(t * 2.0) * 0.02);
+      }
+    };
+  },
+});
+</script>
+</body>

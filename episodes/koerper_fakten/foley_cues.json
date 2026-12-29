@@ -1,0 +1,15 @@
+{
+  "music": { "style": "doc", "bpm": 112, "energy": 0.72, "fade": 1.2 },
+  "sfx": [
+    { "t": 0.25, "file": "assets/sfx/smooth_run.wav", "gain": 0.24, "dur": 1.2 },
+    { "t": 3.55, "file": "assets/sfx/spark_snap.wav", "gain": 0.30 },
+    { "t": 8.55, "file": "assets/sfx/pipe_fit.wav", "gain": 0.35 },
+    { "t": 11.45, "file": "assets/sfx/seal_click.wav", "gain": 0.32 },
+    { "t": 15.35, "file": "assets/sfx/compression_hiss.wav", "gain": 0.28, "dur": 1.4 },
+    { "t": 18.20, "file": "assets/sfx/spark_snap.wav", "gain": 0.28 },
+    { "t": 22.65, "file": "assets/sfx/shockwave_visual.wav", "gain": 0.44 },
+    { "t": 25.00, "file": "assets/sfx/metal_stress.wav", "gain": 0.24, "dur": 1.4 },
+    { "t": 29.20, "file": "assets/sfx/spark_snap.wav", "gain": 0.36 },
+    { "t": 34.15, "synth": "ting", "gain": 0.46 }
+  ]
+}

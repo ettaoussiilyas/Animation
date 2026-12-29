@@ -1,0 +1,18 @@
+{
+  "music": { "style": "doc", "bpm": 100, "energy": 0.65, "fade": 1.6 },
+  "sfx": [
+    { "t": 0.30, "file": "assets/sfx/heat_shimmer.wav", "gain": 0.24, "dur": 1.8 },
+    { "t": 1.85, "file": "assets/sfx/explosion_pop.wav", "gain": 0.65 },
+    { "t": 5.80, "file": "assets/sfx/pipe_fit.wav", "gain": 0.38 },
+    { "t": 13.80, "file": "assets/sfx/water_flow.wav", "gain": 0.24, "dur": 1.5 },
+    { "t": 17.00, "file": "assets/sfx/heat_shimmer.wav", "gain": 0.30, "dur": 3.2 },
+    { "t": 21.00, "file": "assets/sfx/compression_hiss.wav", "gain": 0.34, "dur": 2.8 },
+    { "t": 25.00, "file": "assets/sfx/metal_stress.wav", "gain": 0.38, "dur": 2.4 },
+    { "t": 29.40, "file": "assets/sfx/spark_snap.wav", "gain": 0.45 },
+    { "t": 30.20, "file": "assets/sfx/explosion_pop.wav", "gain": 0.72 },
+    { "t": 31.20, "file": "assets/sfx/compression_hiss.wav", "gain": 0.40, "dur": 2.6 },
+    { "t": 38.40, "file": "assets/sfx/explosion_pop.wav", "gain": 0.54 },
+    { "t": 42.20, "file": "assets/sfx/seal_click.wav", "gain": 0.38 },
+    { "t": 47.60, "synth": "ting", "gain": 0.46 }
+  ]
+}

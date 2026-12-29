@@ -1,0 +1,97 @@
+{
+  "duration": 36.6,
+  "macro": [1.5, 29.0],
+  "story": {
+    "object": "Der menschliche Körper im Schnellcheck (Ohr, Haut, Zunge & Gehirn)",
+    "question": "Wie viel erstaunliche Mini-Technik steckt in deinem eigenen Körper?",
+    "answer": "Vom rund drei Millimeter kleinen Steigbügel im Ohr über deine Haut als 15-Prozent-Organ bis zu Kältetricks auf Zunge und Gaumen arbeiten überall hochfeine Sensoren.",
+    "proof": "Durchgehende 3D-Anatomie-Reise vom 3-mm-Steigbügel im Mittelohr über einen Hautquerschnitt und kalte Zungenrezeptoren bis zum Kälte-Impuls am Gaumen Richtung Gehirn.",
+    "sources": [
+      "https://www.nih.gov/",
+      "https://www.healthline.com/",
+      "https://www.theguardian.com/"
+    ],
+    "firstTest": "Fünf Wissenssnacks für heute: Im gläsernen Kopfmodell zoomt die Kamera ins Ohr zum winzigen Steigbügel (~3 mm neben Millimeter-Skala).",
+    "steps": [
+      {
+        "part": "haut_schicht",
+        "problem": "Im Ohr steckt das kleinste Bauteil – doch wie schwer und groß ist das größte äußere Organ?",
+        "change": [
+          "Entfalte die mehrlagige Hautschicht um das Anatomie-Modell und zeige die rund 15 %-Gewichtsskala."
+        ],
+        "retest": "Die leuchtende Hautschicht umhüllt den ganzen Körper als größtes Organ mit etwa 15 % Anteil.",
+        "times": [8.2, 9.4, 14.8]
+      },
+      {
+        "part": "geschmack_kaelte",
+        "problem": "Eiskalte Speisen und warmes Essen haben exakt gleich viel Zucker – trotzdem schmecken sie verschieden.",
+        "change": [
+          "Führe Eis an den Zungen-Querschnitt mit kalt-blauen vs. warm-goldenen Geschmacksrezeptoren heran."
+        ],
+        "retest": "Bei gleicher Zuckermenge senden kalte Rezeptoren deutlich schwächere Süß-Impulse.",
+        "times": [15.1, 16.4, 21.4]
+      },
+      {
+        "part": "brain_freeze",
+        "problem": "Isst man Eis viel zu schnell, schießt plötzlich ein stechender Kälteschmerz in die Stirn.",
+        "change": [
+          "Löse den Kälte-Impuls vom Gaumen über den Trigeminus-Nerv direkt ins pulsierende Gehirn aus."
+        ],
+        "retest": "Blutgefäße und Nervensignal blitzen als typischer Brain Freeze im Schädelmodell auf.",
+        "times": [21.8, 23.0, 28.6]
+      }
+    ],
+    "finishedAt": 28.4,
+    "reveal": 29.2,
+    "return": 34.2,
+    "captionStyle": "karaoke",
+    "captionTheme": "wissenssnack",
+    "captions": [
+      [0.23, 1.49, "*5* WISSENSSNACKS"],
+      [1.53, 3.17, "FÜR HEUTE *1.*"],
+      [3.21, 3.83, "DER KLEINSTE"],
+      [3.87, 4.45, "KNOCHEN IN"],
+      [4.47, 5.11, "DEINEM KÖRPER"],
+      [5.13, 5.55, "SITZT IM"],
+      [5.59, 6.23, "*OHR* UND"],
+      [6.29, 6.81, "IST KAUM"],
+      [6.95, 7.67, "*3 MM*"],
+      [7.69, 8.20, "LANG."],
+      [8.30, 9.10, "*2.*"],
+      [9.14, 9.60, "DEINE *HAUT*"],
+      [9.64, 10.00, "IST DEIN"],
+      [10.04, 11.14, "GRÖSSTES *ORGAN*"],
+      [11.16, 11.60, "UND MACHT"],
+      [11.64, 12.94, "ETWA *15%*"],
+      [12.96, 13.66, "DEINES GANZEN"],
+      [13.70, 15.08, "GEWICHTS AUS."],
+      [15.12, 16.58, "*3.* EISKALTES"],
+      [16.64, 17.46, "ESSEN SCHMECKT"],
+      [17.48, 18.06, "WENIGER *SÜSS*"],
+      [18.10, 18.56, "ALS WARMES,"],
+      [18.60, 19.64, "OBWOHL GENAU"],
+      [19.68, 20.32, "GLEICH VIEL"],
+      [20.34, 20.82, "*ZUCKER*"],
+      [20.86, 21.36, "DRINSTECKT."],
+      [21.98, 22.93, "*4.* ISST"],
+      [22.97, 23.39, "DU *EIS*"],
+      [23.41, 24.17, "ZU *SCHNELL*"],
+      [24.19, 24.63, "UND DEIN"],
+      [24.65, 25.73, "KOPF *STICHT,*"],
+      [25.75, 26.15, "NENNT MAN"],
+      [26.19, 27.46, "DIESEN SCHMERZ"],
+      [27.50, 28.70, "*BRAIN FREEZE!*"],
+      [28.72, 29.80, "UND *5.*"],
+      [29.84, 30.75, "WUSSTEST DU,"],
+      [30.77, 31.21, "DASS DEIN"],
+      [31.23, 31.85, "*WISSEN* JEDEN"],
+      [31.89, 32.29, "TAG WIE"],
+      [32.33, 32.83, "VON SELBST"],
+      [32.87, 33.53, "*WÄCHST,* WENN"],
+      [33.57, 33.87, "DU UNS"],
+      [33.91, 34.88, "*FOLGST?* MEHR"],
+      [34.92, 35.44, "*FUTTER* FÜRS"],
+      [35.48, 35.95, "*HIRN!*"]
+    ]
+  }
+}

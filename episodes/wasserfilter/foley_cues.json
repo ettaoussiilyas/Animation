@@ -1,0 +1,24 @@
+{
+  "music": { "style": "doc", "bpm": 94, "energy": 0.72, "fade": 1.8 },
+  "sfx": [
+    { "t": 0.2, "file": "assets/sfx/water_flow.wav", "gain": 0.30, "dur": 12.0 },
+    { "t": 6.2, "file": "assets/sfx/water_flow.wav", "gain": 0.45, "dur": 6.0 },
+    { "t": 10.6, "synth": "boom", "gain": 0.42 },
+    { "t": 13.4, "synth": "whoosh", "gain": 0.44 },
+    { "t": 14.5, "file": "assets/sfx/cylinder_settle.wav", "gain": 0.48 },
+    { "t": 17.0, "file": "assets/sfx/water_flow.wav", "gain": 0.38, "dur": 4.8 },
+    { "t": 22.8, "synth": "whoosh", "gain": 0.44 },
+    { "t": 24.5, "file": "assets/sfx/seal_click.wav", "gain": 0.48 },
+    { "t": 28.0, "file": "assets/sfx/water_flow.wav", "gain": 0.36, "dur": 5.5 },
+    { "t": 33.2, "synth": "boom", "gain": 0.42 },
+    { "t": 36.2, "synth": "whoosh", "gain": 0.44 },
+    { "t": 37.2, "file": "assets/sfx/heavy_thud.wav", "gain": 0.55 },
+    { "t": 39.2, "file": "assets/sfx/water_flow.wav", "gain": 0.34, "dur": 4.0 },
+    { "t": 43.3, "synth": "boom", "gain": 0.44 },
+    { "t": 46.2, "synth": "whoosh", "gain": 0.44 },
+    { "t": 47.0, "file": "assets/sfx/metallic_snap.wav", "gain": 0.48 },
+    { "t": 48.0, "file": "assets/sfx/smooth_run.wav", "gain": 0.34, "dur": 2.5 },
+    { "t": 49.0, "file": "assets/sfx/water_flow.wav", "gain": 0.44, "dur": 2.2 },
+    { "t": 50.8, "synth": "ting", "gain": 0.58 }
+  ]
+}

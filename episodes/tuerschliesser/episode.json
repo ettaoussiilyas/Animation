@@ -1,0 +1,100 @@
+{
+  "duration": 58.5,
+  "macro": [
+    25.8,
+    49.2
+  ],
+  "story": {
+    "object": "Türschließer",
+    "question": "Wie geht eine Tür ganz von allein zu, ohne dass sie zuknallt?",
+    "answer": "Beim Öffnen spannt ein kleines Zahnrad über eine Zahnstange eine Feder im ölgefüllten Zylinder; beim Loslassen öffnet eine winzige Kugel beim Aufmachen den freien Rücklauf, sperrt aber beim Schließen ab, sodass gebremstes Öl und eine kleine End-Ölnut die Tür erst sanft führen und dann sauber ins Schloss klicken lassen.",
+    "proof": "Im durchsichtigen Zylinder-Schnitt knallt zuerst die nackte Feder die Tür zu, danach bremst das Öl den Kolben leise ab, dann öffnet die Rückschlagkugel beim Aufdrücken den Bypass spürbar leichter, und kurz vor Null lässt die seitliche Ölnut einen kleinen Restschwung zum hörbaren Einklicken der Türfalle durch.",
+    "sources": [
+      "https://de.wikipedia.org/wiki/T%C3%BCrschlie%C3%9Fer",
+      "https://en.wikipedia.org/wiki/Door_closer",
+      "https://www.dormakaba.com/"
+    ],
+    "firstTest": "In einem normalen Hausflur lässt man die aufgestoßene Holztür los – sie bleibt einfach offen stehen; also spannt man testweise eine nackte Schraubenfeder zwischen Rahmen und Türblatt, die die Tür sofort mit einem lauten Knall ins Schloss haut.",
+    "steps": [
+      {
+        "part": "hydraulik_zylinder",
+        "problem": "Eine einfache Rückholfeder zieht die Tür zwar zu, knallt sie aber ungebremst gegen den Rahmen.",
+        "change": [
+          "Setze die Feder in einen mit Hydrauliköl gefüllten Zylinder und kopple die Tür über ein kleines Zahnrad mit Zahnstangen-Kolben."
+        ],
+        "retest": "Beim Loslassen presst der Kolben das Öl langsam durch einen engen Kanal – die Tür schließt butterweich und leise, lässt sich aber von Hand kaum noch leicht aufdrücken.",
+        "times": [
+          13.0,
+          14.8,
+          24.4
+        ]
+      },
+      {
+        "part": "einwegventil",
+        "problem": "Weil der enge Ölkanal in beide Richtungen bremst, musst du beim Öffnen selbst gegen das zähe Hydrauliköl ankämpfen.",
+        "change": [
+          "Baue eine winzige federbelastete Kugel als Einwegventil direkt in den Zahnstangen-Kolben ein."
+        ],
+        "retest": "Beim Aufdrücken springt die Kugel auf und lässt das Öl frei durchströmen (viel leichter als zuvor!), beim Loslassen dichtet sie sofort ab und zwingt das Öl wieder durch die sanfte Bremse – nur kurz vorm Schloss fehlt der letzte Schwung.",
+        "times": [
+          26.2,
+          28.0,
+          41.2
+        ]
+      },
+      {
+        "part": "endschlag",
+        "problem": "Durch den konstanten Ölwiderstand bremst die Tür auf den letzten zehn Grad zu stark ab und bleibt knapp vor der Schlossfalle hängen.",
+        "change": [
+          "Fräse kurz vor Kolbenende eine kleine seitliche Ölnut für den Endschlag in die Zylinderwand und setze die schützende Kappe auf den Kasten."
+        ],
+        "retest": "Auf den letzten Zentimetern strömt kurz mehr Öl durch die Endnut, die Tür bekommt einen sanften Mini-Schwung und rastet mit einem sauberen Klick vollständig im Schloss ein.",
+        "times": [
+          42.6,
+          44.5,
+          49.2
+        ]
+      }
+    ],
+    "finishedAt": 48.8,
+    "reveal": 51.8,
+    "return": 56.0,
+    "captionStyle": "karaoke",
+    "captions": [
+      [0.17, 1.45, "KENNST DU *DAS?*"],
+      [1.49, 2.73, "MACHST DIE *TÜR AUF,*"],
+      [2.77, 4.23, "LÄSST SIE *LOS*"],
+      [4.27, 6.17, "BLEIBT EINFACH *STEHEN.*"],
+      [6.21, 7.03, "HÄNGST DU EINE"],
+      [7.07, 8.85, "*FEDER* DRAN."],
+      [8.87, 9.91, "SIE GEHT *ZU,*"],
+      [9.93, 11.85, "MIT VOLLEM *KARACHO!*"],
+      [11.95, 13.37, "*AUTSCH!*"],
+      [13.41, 14.99, "PACKST DIE *FEDER*"],
+      [15.03, 16.95, "ZYLINDER VOLLER *ÖL.*"],
+      [16.97, 18.52, "KLEINES *ZAHNRAD*"],
+      [18.56, 19.44, "*KOLBEN* MIT,"],
+      [19.46, 21.56, "BREMST *SANFT* AB."],
+      [21.58, 22.72, "SCHÖN *LEISE!*"],
+      [22.74, 24.22, "BEIM *AUFMACHEN*"],
+      [24.26, 26.06, "RICHTIG *SCHWER* AN."],
+      [26.10, 27.98, "WINZIGE *KUGEL*"],
+      [28.00, 30.16, "ALS *EINWEGVENTIL*"],
+      [30.18, 32.32, "*SPRINGT* AUF,"],
+      [32.36, 33.90, "ÖL STRÖMT *FREI.*"],
+      [33.96, 35.45, "VIEL *LEICHTER!*"],
+      [35.47, 37.17, "SCHLIESSEN: *SOFORT*"],
+      [37.19, 39.73, "*DICHT*, SANFT AB."],
+      [39.75, 41.53, "KNAPP VORM *SCHLOSS*"],
+      [41.57, 43.19, "*STEHEN.*"],
+      [43.21, 44.61, "KURZ VOR SCHLUSS"],
+      [44.65, 45.79, "KLEINE *ÖLNUT!*"],
+      [45.81, 47.60, "LETZTER *MINI-SCHWUNG*"],
+      [47.62, 49.78, "*KLICK*, EINGERASTET!"],
+      [49.80, 52.50, "IN EINEM *KASTEN:*"],
+      [52.60, 54.86, "EIN *TÜRSCHLIESSER,*"],
+      [54.90, 57.38, "GANZ *OHNE* STROM."],
+      [57.42, 58.30, "*FOLGE* FÜR MEHR!"]
+    ]
+  }
+}

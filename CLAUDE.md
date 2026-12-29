@@ -1,0 +1,3 @@
+# Animation — point d'entrée pour agent de code
+
+Lire `AGENTS.md` à la racine, puis `SUJET_WORKFLOW.md` et les documents auxquels ils renvoient, dont la charte `branding/wissenssnack/BRAND_GUIDE.md` et le blueprint des deux routes editoriales. Ne pas dupliquer les règles. Antigravity est l'agent de production désigné ; un autre agent peut configurer, auditer ou reprendre seulement sur demande explicite. `SUJET: <sujet> | MODE: AUDIT` est le contrôle à blanc sans génération ; `REPRENDRE DEMANDE: input/requests/<fichier>.md` lit la demande locale selon le workflow. Aucun accès payant, installation ou publication implicite.

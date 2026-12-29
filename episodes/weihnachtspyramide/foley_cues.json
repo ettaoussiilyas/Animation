@@ -1,0 +1,20 @@
+{
+  "music": { "style": "doc", "bpm": 84, "energy": 0.62, "fade": 2.0 },
+  "sfx": [
+    { "t": 0.2, "file": "assets/sfx/heat_shimmer.wav", "gain": 0.26, "dur": 8.0 },
+    { "t": 5.6, "file": "assets/sfx/cylinder_settle.wav", "gain": 0.34 },
+    { "t": 12.6, "synth": "whoosh", "gain": 0.40 },
+    { "t": 14.2, "file": "assets/sfx/seal_click.wav", "gain": 0.36 },
+    { "t": 17.5, "file": "assets/sfx/heat_shimmer.wav", "gain": 0.34, "dur": 4.2 },
+    { "t": 22.8, "synth": "whoosh", "gain": 0.38 },
+    { "t": 24.8, "file": "assets/sfx/cylinder_settle.wav", "gain": 0.48 },
+    { "t": 30.8, "file": "assets/sfx/metal_stress.wav", "gain": 0.46, "dur": 3.4 },
+    { "t": 31.8, "file": "assets/sfx/weak_bang.wav", "gain": 0.36 },
+    { "t": 36.2, "file": "assets/sfx/seal_click.wav", "gain": 0.56 },
+    { "t": 36.6, "synth": "ting", "gain": 0.50 },
+    { "t": 40.5, "file": "assets/sfx/smooth_run.wav", "gain": 0.28, "dur": 3.6 },
+    { "t": 45.6, "synth": "whoosh", "gain": 0.40 },
+    { "t": 47.4, "file": "assets/sfx/heat_shimmer.wav", "gain": 0.36, "dur": 4.5 },
+    { "t": 53.0, "synth": "ting", "gain": 0.54 }
+  ]
+}

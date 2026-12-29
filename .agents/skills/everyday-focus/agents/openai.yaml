@@ -1,0 +1,4 @@
+interface:
+  display_name: "Everyday Focus"
+  short_description: "Follow one detail from the full object to a close-up"
+  default_prompt: "Use $everyday-focus to plan and check one connected close-up."

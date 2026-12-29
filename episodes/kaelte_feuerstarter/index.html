@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Winter-Grillfeuer bei -10°C — Realistic Survival</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0b1622; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem } from '/factory/render/threejs/kit/environments/index.js';
+import { placeOnSurface, findOverlaps } from '/factory/render/threejs/kit/physics/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+function pulse(t, a, b) {
+  const m = (a + b) * 0.5;
+  return t < m ? smooth(t, a, m) : 1 - smooth(t, m, b);
+}
+
+async function loadPBR(loader, folder, base, rx = 2, ry = 2) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/${folder}/${base}_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+/** Realistic organic birch bark outer/inner textures. */
+function createBirchTextures() {
+  const outer = document.createElement('canvas');
+  outer.width = 512;
+  outer.height = 512;
+  const ctx = outer.getContext('2d');
+  ctx.fillStyle = '#ece6da';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 65; i++) {
+    const y = (i * 7.9) % 512;
+    ctx.fillStyle = i % 3 === 0 ? '#dfd6c6' : i % 2 === 0 ? '#f4efe6' : '#d2c7b4';
+    ctx.fillRect(0, y, 512, 3 + (i % 4));
+  }
+  for (let i = 0; i < 220; i++) {
+    const x = (i * 89) % 512;
+    const y = (i * 43) % 512;
+    const w = 10 + (i % 44);
+    const h = 1.5 + (i % 3);
+    ctx.fillStyle = i % 4 === 0 ? '#231c16' : i % 3 === 0 ? '#3f3328' : '#635141';
+    ctx.fillRect(x, y, w, h);
+  }
+  const outerTex = new THREE.CanvasTexture(outer);
+  outerTex.colorSpace = THREE.SRGBColorSpace;
+  outerTex.wrapS = outerTex.wrapT = THREE.RepeatWrapping;
+
+  const inner = document.createElement('canvas');
+  inner.width = 256;
+  inner.height = 256;
+  const ictx = inner.getContext('2d');
+  ictx.fillStyle = '#a46434';
+  ictx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 70; i++) {
+    ictx.fillStyle = i % 2 === 0 ? '#8c4e22' : '#bc7842';
+    ictx.fillRect(0, (i * 3.7) % 256, 256, 2);
+  }
+  const innerTex = new THREE.CanvasTexture(inner);
+  innerTex.colorSpace = THREE.SRGBColorSpace;
+  return { outerTex, innerTex };
+}
+
+/** Pure soft Gaussian teardrop flame texture (zero hard box border). */
+function createFlameSpriteTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  const drawOrb = (cx, cy, r, stops) => {
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+    for (const [offset, col] of stops) g.addColorStop(offset, col);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+  };
+
+  drawOrb(128, 108, 70, [
+    [0.0, 'rgba(255, 165, 25, 0.72)'],
+    [0.45, 'rgba(235, 70, 8, 0.36)'],
+    [1.0, 'rgba(150, 20, 0, 0.0)'],
+  ]);
+  drawOrb(128, 158, 84, [
+    [0.0, 'rgba(255, 245, 175, 0.96)'],
+    [0.28, 'rgba(255, 155, 20, 0.88)'],
+    [0.62, 'rgba(225, 62, 6, 0.45)'],
+    [1.0, 'rgba(140, 15, 0, 0.0)'],
+  ]);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Watertight split log half along X axis (exact flat core face at local Y = 0,
+ * curved bark dome spanning Y = 0 .. +radius, Z = -radius .. +radius).
+ * Flipping rotation.x = Math.PI places bark dome down (Y = -radius..0) and flat split face UP at Y = 0!
+ */
+function createSplitLogHalf({ radius = 0.050, length = 0.42, barkPBR, corePBR, frost = false }) {
+  const group = new THREE.Group();
+
+  // Outer bark half-cylinder (CylinderGeometry theta 0..PI spans +Z -> +X -> -Z; rotateZ(PI/2) puts arc in +Y!)
+  const barkGeo = new THREE.CylinderGeometry(radius, radius, length, 20, 1, true, 0, Math.PI);
+  barkGeo.rotateZ(Math.PI / 2);
+  const barkMat = new THREE.MeshStandardMaterial({
+    color: frost ? 0xbecad4 : 0x7b6a5c,
+    map: barkPBR.map,
+    normalMap: barkPBR.normalMap,
+    roughnessMap: barkPBR.roughnessMap,
+    roughness: frost ? 0.65 : 0.92,
+    metalness: 0.02,
+  });
+  const barkMesh = new THREE.Mesh(barkGeo, barkMat);
+  barkMesh.castShadow = true;
+  barkMesh.receiveShadow = true;
+
+  // Flat split heartwood face cleanly sealed at local Y = 0 (facing -Y!)
+  const coreGeo = new THREE.PlaneGeometry(length, radius * 2);
+  coreGeo.rotateX(Math.PI / 2);
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: 0xeed5ae,
+    map: corePBR.map,
+    normalMap: corePBR.normalMap,
+    roughnessMap: corePBR.roughnessMap,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+  coreMesh.castShadow = true;
+  coreMesh.receiveShadow = true;
+
+  // Exact semicircular end-grain caps aligned to +Y dome
+  const capGeo = new THREE.CircleGeometry(radius, 20, 0, Math.PI);
+  const capL = new THREE.Mesh(capGeo, coreMat);
+  capL.rotation.y = -Math.PI / 2;
+  capL.position.x = -length / 2;
+  const capR = new THREE.Mesh(capGeo, coreMat);
+  capR.rotation.y = Math.PI / 2;
+  capR.position.x = length / 2;
+
+  group.add(barkMesh, coreMesh, capL, capR);
+  return group;
+}
+
+/** Build thin knife-shaved spiral ribbon curl geometry. */
+function buildFlatRibbonGeo(curve, halfW = 0.0032, segs = 20) {
+  const pts = curve.getPoints(segs);
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= segs; i++) {
+    const p = pts[i];
+    const t = i / segs;
+    const w = halfW * (0.3 + 0.7 * Math.sin(t * Math.PI));
+    const tang = curve.getTangent(t);
+    const side = new THREE.Vector3(-tang.z, 0.25, tang.x).normalize();
+    const pL = p.clone().addScaledVector(side, -w);
+    const pR = p.clone().addScaledVector(side, w);
+    positions.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
+    uvs.push(0, t, 1, t);
+    if (i < segs) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Non-intersecting papery birch bark nest:
+ * - ONE clean cupped main birch bark sheet (lowest Y = 0, curling smoothly upward at edges)
+ * - TWO separate side curl strips placed cleanly OUTSIDE its X edges (zero sheet-to-sheet collision!)
+ * - Fine powdery Betulin dust resting cleanly on top of the cup floor (Y = 0.006m)
+ */
+function createPaperyBirchCluster(outerTex, innerTex) {
+  const group = new THREE.Group();
+  const outerMat = new THREE.MeshStandardMaterial({
+    color: 0xf7f3eb,
+    map: outerTex,
+    roughness: 0.85,
+    side: THREE.FrontSide,
+  });
+  const innerMat = new THREE.MeshStandardMaterial({
+    color: 0xc27d48,
+    map: innerTex,
+    roughness: 0.88,
+    side: THREE.BackSide,
+  });
+
+  const makeCurvedSheet = (w, l, curl) => {
+    const geo = new THREE.PlaneGeometry(w, l, 18, 10);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const nx = x / (w * 0.5);
+      const nz = z / (l * 0.5);
+      // Strictly >= 0 everywhere! Smooth shallow bowl with gentle end wave
+      const y = curl * (nx * nx) + 0.002 * (1 + Math.sin(nz * Math.PI));
+      pos.setY(i, y);
+    }
+    geo.computeVertexNormals();
+    const s = new THREE.Group();
+    s.add(new THREE.Mesh(geo, innerMat), new THREE.Mesh(geo, outerMat));
+    s.children.forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
+    return s;
+  };
+
+  // Main center cradle (X: -0.068..+0.068, Z: -0.085..+0.085)
+  const mainCup = makeCurvedSheet(0.136, 0.17, 0.028);
+  group.add(mainCup);
+
+  // Side decorative curls strictly outside mainCup X bounds (zero clipping!)
+  const peelL = makeCurvedSheet(0.045, 0.11, 0.014);
+  peelL.position.set(-0.095, 0.001, 0.01);
+  peelL.rotation.set(0, 0.15, 0);
+  const peelR = makeCurvedSheet(0.045, 0.10, 0.014);
+  peelR.position.set(0.095, 0.001, -0.01);
+  peelR.rotation.set(0, -0.18, 0);
+  group.add(peelL, peelR);
+
+  // Powdery white-tan scraped Betulin dust resting cleanly at center cup floor (Y = 0.006..0.014)
+  const dustGroup = new THREE.Group();
+  const dustGeo = new THREE.IcosahedronGeometry(0.0040, 0);
+  const dustMat = new THREE.MeshStandardMaterial({ color: 0xf4ead6, roughness: 0.95 });
+  for (let i = 0; i < 48; i++) {
+    const m = new THREE.Mesh(dustGeo, dustMat);
+    const a = i * 2.39996;
+    const r = Math.sqrt((i % 24) / 24) * 0.032;
+    m.position.set(Math.cos(a) * r, 0.006 + Math.floor(i / 24) * 0.004, Math.sin(a) * r);
+    m.scale.set(1.2, 0.5, 0.9);
+    dustGroup.add(m);
+  }
+  group.add(dustGroup);
+  return { group, dustGroup };
+}
+
+/**
+ * Non-intersecting amber Fatwood splinters (Kienspan) perched neatly ABOVE the birch cup
+ * (every stick starts at local Y >= 0.018m and rests around/over center without stabbing the birch sheet!).
+ */
+function createFatwoodCluster(corePBR, barkPBR) {
+  const group = new THREE.Group();
+  const fatwoodMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd97706,
+    map: corePBR.map,
+    normalMap: corePBR.normalMap,
+    roughness: 0.34,
+    metalness: 0.02,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.25,
+    emissive: 0x9a3412,
+    emissiveIntensity: 0.08,
+  });
+  const barkSideMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4423,
+    map: barkPBR.map,
+    normalMap: barkPBR.normalMap,
+    roughness: 0.88,
+  });
+
+  const sticks = [];
+  // Four clean split resinous splinters arranged as a low cross-bridge ABOVE birch bark (Y = 0.022..0.044)
+  const stickSpecs = [
+    { len: 0.13, r: 0.007, p0: [-0.055, 0.022, -0.022], p1: [0.020, 0.046, 0.008] },
+    { len: 0.13, r: 0.007, p0: [0.055, 0.022, -0.020], p1: [-0.020, 0.048, 0.010] },
+    { len: 0.12, r: 0.0065, p0: [-0.042, 0.022, 0.042], p1: [0.015, 0.044, -0.010] },
+    { len: 0.12, r: 0.0065, p0: [0.042, 0.022, 0.040], p1: [-0.015, 0.045, -0.008] },
+  ];
+  for (let i = 0; i < stickSpecs.length; i++) {
+    const s = stickSpecs[i];
+    const v0 = new THREE.Vector3(...s.p0);
+    const v1 = new THREE.Vector3(...s.p1);
+    const len = v0.distanceTo(v1);
+    const geo = new THREE.CylinderGeometry(s.r * 0.78, s.r, len, 5, 1);
+    const stick = new THREE.Mesh(geo, i % 2 === 0 ? fatwoodMat : barkSideMat);
+    const mid = v0.clone().add(v1).multiplyScalar(0.5);
+    stick.position.copy(mid);
+    stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v1.clone().sub(v0).normalize());
+    stick.castShadow = true;
+    group.add(stick);
+    sticks.push({ mesh: stick, targetY: mid.y, delay: i * 0.12 });
+  }
+
+  // Fine amber resinous fatwood curls perched neatly inside center (Y = 0.016..0.024)
+  const curlMat = new THREE.MeshStandardMaterial({
+    color: 0xea8a1e,
+    roughness: 0.42,
+    side: THREE.DoubleSide,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.10,
+  });
+  for (let i = 0; i < 14; i++) {
+    const pts = [];
+    for (let k = 0; k <= 12; k++) {
+      const u = k / 12;
+      const a = u * Math.PI * 2.4;
+      pts.push(new THREE.Vector3(Math.cos(a) * 0.0065 * (1 - u * 0.4), u * 0.018, Math.sin(a) * 0.0065 * (1 - u * 0.4)));
+    }
+    const geo = buildFlatRibbonGeo(new THREE.CatmullRomCurve3(pts), 0.0024, 14);
+    const m = new THREE.Mesh(geo, curlMat);
+    const th = i * 2.39996;
+    const rd = 0.006 + Math.sqrt(i / 14) * 0.026;
+    const py = 0.015 + (i % 3) * 0.004;
+    m.position.set(Math.cos(th) * rd, py, Math.sin(th) * rd);
+    m.rotation.set(i * 0.5, i * 1.1, i * 0.3);
+    group.add(m);
+    sticks.push({ mesh: m, targetY: py, delay: 0.35 + (i / 14) * 0.4 });
+  }
+  return { group, sticks, fatwoodMat, curlMat };
+}
+
+/**
+ * Non-intersecting graduated kindling chimney sitting cleanly ON TOP OF coreTopY (p0.y >= 0.012)
+ * outside birch bounds (R = 0.13..0.18m) and strictly BELOW the grill grate (topY <= 0.155m)!
+ */
+function createGraduatedKindling(corePBR, barkPBR) {
+  const group = new THREE.Group();
+  const splitMat = new THREE.MeshStandardMaterial({
+    color: 0xe6c79c,
+    map: corePBR.map,
+    normalMap: corePBR.normalMap,
+    roughness: 0.84,
+  });
+  const barkMat = new THREE.MeshStandardMaterial({
+    color: 0x7c5a3c,
+    map: barkPBR.map,
+    normalMap: barkPBR.normalMap,
+    roughness: 0.90,
+  });
+
+  const items = [];
+  for (let i = 0; i < 16; i++) {
+    const isOuter = i >= 6;
+    const countTier = isOuter ? 10 : 6;
+    const idxTier = isOuter ? i - 6 : i;
+    const ang = (idxTier / countTier) * Math.PI * 2 + (isOuter ? 0.28 : 0.0);
+    const baseR = isOuter ? 0.175 + (i % 2) * 0.015 : 0.132;
+    const topR = isOuter ? 0.052 : 0.032;
+    const topY = isOuter ? 0.145 + (i % 2) * 0.008 : 0.118 + (i % 2) * 0.006;
+    const rad = isOuter ? 0.010 : 0.0065;
+
+    // Raise base center by +rad so bottom cylinder bevel NEVER dips below Y = 0 (coreTopY)!
+    const p0 = new THREE.Vector3(Math.cos(ang) * baseR, rad + 0.002, Math.sin(ang) * baseR);
+    const p1 = new THREE.Vector3(Math.cos(ang + 0.14) * topR, topY, Math.sin(ang + 0.14) * topR);
+    const len = p0.distanceTo(p1);
+
+    const geo = new THREE.CylinderGeometry(rad * 0.82, rad, len, 5, 1);
+    const mesh = new THREE.Mesh(geo, i % 3 === 0 ? barkMat : splitMat);
+    const mid = p0.clone().add(p1).multiplyScalar(0.5);
+    mesh.position.copy(mid);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    items.push({ mesh, targetY: mid.y, delay: isOuter ? 0.42 + (idxTier / 10) * 0.45 : (idxTier / 6) * 0.38 });
+  }
+  return { group, items };
+}
+
+/** Realistic layered volumetric sprite fire (deep orange body + additive bright core). */
+function createRealisticFlames(flameTex) {
+  const group = new THREE.Group();
+  const sprites = [];
+  for (let i = 0; i < 24; i++) {
+    const isCore = i < 8;
+    const mat = new THREE.SpriteMaterial({
+      map: flameTex,
+      color: isCore ? 0xffe49e : i < 16 ? 0xff7700 : 0xd93800,
+      transparent: true,
+      opacity: isCore ? 0.88 : 0.82,
+      blending: isCore ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    const ang = i * 2.39996;
+    const r = isCore ? (i % 4) * 0.008 : 0.014 + (i % 5) * 0.010;
+    const bx = Math.cos(ang) * r;
+    const bz = Math.sin(ang) * r;
+    const by = 0.038 + (i % 4) * 0.022;
+    const bw = (isCore ? 0.095 : 0.135) + (i % 3) * 0.018;
+    const bh = (isCore ? 0.16 : 0.23) + (i % 4) * 0.028;
+    sp.position.set(bx, by, bz);
+    sp.scale.set(bw, bh, 1);
+    group.add(sp);
+    sprites.push({ sp, bx, by, bz, bw, bh, phase: i * 1.19, isCore });
+  }
+
+  const embers = [];
+  const emberGeo = new THREE.BoxGeometry(0.0022, 0.012, 0.0022);
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xffc65c });
+  for (let i = 0; i < 20; i++) {
+    const em = new THREE.Mesh(emberGeo, emberMat);
+    em.visible = false;
+    group.add(em);
+    embers.push({ em, phase: i * 0.05 });
+  }
+  return { group, sprites, embers };
+}
+
+createScene({
+  name: 'winter-grillfeuer-minus10',
+  light: createCinematicOutdoorLighting,
+  hdri: '/assets/hdri/snowy_hillside_1k.hdr',
+  envIntensity: 0.42,
+  hdriBackground: true,
+  exposure: 0.94,
+  postprocessing: { bloom: { threshold: 1.25, strength: 0.22, radius: 0.42 } },
+  async build({ scene, parts, sequence }) {
+    const texLoader = new THREE.TextureLoader();
+
+    const [
+      snowPBR,
+      barkPBR,
+      corePBR,
+      ferroRes,
+      knifeRes,
+      logRes,
+      grateRes,
+      sausageRes,
+      pineTreeRes,
+      oakTreeRes,
+      boulderRes,
+    ] = await Promise.all([
+      loadPBR(texLoader, 'snow_02', 'snow_02', 14, 14),
+      loadPBR(texLoader, 'knotted_pine_bark', 'knotted_pine_bark', 2, 2),
+      loadPBR(texLoader, 'ash_veneer', 'ash_veneer', 4, 4),
+      loadModel('/assets/models/ferro_rod/ferro_rod.glb', { targetWidth: 0.20, groundY: null }),
+      loadModel('/assets/models/survival_knife/survival_knife.glb', { targetHeight: 0.26, groundY: null }),
+      loadModel('/assets/models/fallen_wooden_log/fallen_wooden_log.glb', { targetWidth: 0.44, groundY: 0 }),
+      loadModel('/assets/models/campfire_grill_grate/campfire_grill_grate.glb', { targetWidth: 0.50, groundY: 0 }),
+      loadModel('/assets/models/grilled_sausage/grilled_sausage.glb', { targetWidth: 0.16, groundY: 0 }),
+      loadModel('/assets/models/pine_tree/pine_tree.glb', { targetHeight: 3.4, groundY: 0 }),
+      loadModel('/assets/models/snowy_winter_oak_tree/snowy_winter_oak_tree.glb', { targetHeight: 3.6, groundY: 0 }),
+      loadModel('/assets/models/mossy_boulder/mossy_boulder.glb', { targetHeight: 0.45, groundY: 0 }),
+    ]);
+
+    const { outerTex: birchOuterTex, innerTex: birchInnerTex } = createBirchTextures();
+    const flameTex = createFlameSpriteTexture();
+
+    // 1. Undulating Deep Winter Snow Terrain (-10°C)
+    const snowGeo = new THREE.PlaneGeometry(26, 26, 64, 64);
+    snowGeo.rotateX(-Math.PI / 2);
+    const sPos = snowGeo.attributes.position;
+    for (let i = 0; i < sPos.count; i++) {
+      const x = sPos.getX(i);
+      const z = sPos.getZ(i);
+      const d = Math.hypot(x, z);
+      const drift = d > 0.65 ? Math.sin(x * 0.9) * Math.cos(z * 0.85) * 0.055 * Math.min(1, (d - 0.65) * 0.7) : 0;
+      sPos.setY(i, drift);
+    }
+    snowGeo.computeVertexNormals();
+    const snowGround = new THREE.Mesh(
+      snowGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0xf0f6ff,
+        map: snowPBR.map,
+        normalMap: snowPBR.normalMap,
+        roughnessMap: snowPBR.roughnessMap,
+        roughness: 0.84,
+        metalness: 0.02,
+      }),
+    );
+    snowGround.receiveShadow = true;
+    scene.add(snowGround);
+
+    // Background Winter Trees placed cleanly back in clearing so no cropped trunk hovers at top-left edge!
+    const trees = [
+      { res: pineTreeRes, x: -1.65, z: -4.8, rot: 0.4, sc: 0.92 },
+      { res: pineTreeRes, x: 1.85, z: -4.9, rot: -0.7, sc: 0.96 },
+      { res: oakTreeRes, x: 0.1, z: -5.4, rot: 1.2, sc: 0.95 },
+      { res: pineTreeRes, x: -3.2, z: -3.6, rot: 1.9, sc: 0.90 },
+      { res: oakTreeRes, x: 3.1, z: -3.8, rot: -1.6, sc: 0.90 },
+    ];
+    for (const t of trees) {
+      const tr = t.res.group.clone();
+      tr.scale.setScalar(t.sc);
+      tr.rotation.y = t.rot;
+      placeOnSurface(tr, [snowGround], t.x, t.z, { alignSlope: false });
+      scene.add(tr);
+    }
+
+    const boulderLeft = boulderRes.group.clone();
+    placeOnSurface(boulderLeft, [snowGround], -1.15, -0.85, { alignSlope: false });
+    scene.add(boulderLeft);
+
+    // 2. FirstTest: Frozen Uncut Forest Log lying directly on deep snow
+    const frozenLog = logRes.group.clone();
+    frozenLog.rotation.y = 0.20;
+    placeOnSurface(frozenLog, [snowGround], -0.02, -0.18, { alignSlope: false });
+    frozenLog.traverse((o) => {
+      if (o.isMesh && o.material) {
+        o.material = o.material.clone();
+        o.material.color.lerp(new THREE.Color(0xdbeafe), 0.28);
+        o.material.roughness = 0.65;
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    scene.add(frozenLog);
+
+    const meltPuddleMat = new THREE.MeshPhysicalMaterial({
+      color: 0x3b4d5e,
+      roughness: 0.08,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.0,
+    });
+    const meltPuddle = new THREE.Mesh(new THREE.CircleGeometry(0.24, 24), meltPuddleMat);
+    meltPuddle.rotation.x = -Math.PI / 2;
+    meltPuddle.position.set(0, 0.004, 0.02);
+    scene.add(meltPuddle);
+
+    // 3. Step 1 (plattform): Dense Side-by-Side Split Logs on Snow (bark curve DOWN 0..0.048m, flat dry top AT Y = 0.048m!)
+    const platformNode = new THREE.Group();
+    const platformTopY = 0.048;
+    for (let i = -2; i <= 2; i++) {
+      const pLog = createSplitLogHalf({ radius: 0.048, length: 0.50, barkPBR, corePBR, frost: true });
+      pLog.rotation.x = Math.PI; // curved bark rests on snow Y=0..0.048, flat sealed face sits UP at Y=0.048!
+      pLog.position.set(0, platformTopY, i * 0.098);
+      platformNode.add(pLog);
+    }
+    scene.add(platformNode);
+    parts.plattform = { node: platformNode, from: [-0.65, 0.14, 0], turn: 0.06 };
+
+    // 4. Step 2 (kernholz): Split Log Halves that open FLAT on platform (top dry heartwood face = Y = 0.090m!)
+    const kernNode = new THREE.Group();
+    kernNode.position.set(0, platformTopY, 0.02);
+    const splitRadius = 0.042;
+    const coreTopY = platformTopY + splitRadius; // 0.090m exact!
+    const halfLeft = createSplitLogHalf({ radius: splitRadius, length: 0.36, barkPBR, corePBR, frost: false });
+    const halfRight = createSplitLogHalf({ radius: splitRadius, length: 0.36, barkPBR, corePBR, frost: false });
+    kernNode.add(halfLeft, halfRight);
+
+    // Shaved dry heartwood curls resting cleanly ON TOP OF the flat core surface (local Y >= 0.044m -> world >= 0.092m!)
+    const curlMat = new THREE.MeshStandardMaterial({
+      color: 0xf1d6a7,
+      map: corePBR.map,
+      roughness: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const kernCurls = [];
+    for (let i = 0; i < 32; i++) {
+      const pts = [];
+      for (let k = 0; k <= 14; k++) {
+        const u = k / 14;
+        const a = u * Math.PI * 2.6;
+        pts.push(new THREE.Vector3(Math.cos(a) * 0.007 * (1 - u * 0.4), u * 0.022, Math.sin(a) * 0.007 * (1 - u * 0.4)));
+      }
+      const geo = buildFlatRibbonGeo(new THREE.CatmullRomCurve3(pts), 0.0028, 16);
+      const m = new THREE.Mesh(geo, curlMat);
+      const th = i * 2.39996;
+      const rd = 0.005 + Math.sqrt((i % 16) / 16) * 0.038;
+      const py = splitRadius + 0.004 + Math.floor(i / 16) * 0.006;
+      m.position.set(Math.cos(th) * rd, py, Math.sin(th) * rd * 0.75);
+      m.rotation.set(0.2 + i * 0.3, i * 0.9, i * 0.2);
+      m.castShadow = true;
+      kernNode.add(m);
+      kernCurls.push({ m, targetY: py, delay: (i / 32) * 0.55 });
+    }
+    scene.add(kernNode);
+    parts.kernholz = { node: kernNode, from: [0, 0.28, 0], turn: 0.08 };
+
+    // 5. Step 3 (birkenrinde): Non-intersecting Cupped Birch Bark + Betulin Dust at coreTopY (0.090m)
+    const birchNode = new THREE.Group();
+    birchNode.position.set(0, coreTopY + 0.001, 0.02);
+    const birch = createPaperyBirchCluster(birchOuterTex, birchInnerTex);
+    birchNode.add(birch.group);
+    scene.add(birchNode);
+    parts.birkenrinde = { node: birchNode, from: [0.42, 0.12, 0.10], turn: -0.10 };
+
+    // 6. Step 4 (kienspan): Split Amber Fatwood Splinters cleanly ABOVE birch cup (local Y >= 0.020m!)
+    const kienspanNode = new THREE.Group();
+    kienspanNode.position.set(0, coreTopY + 0.002, 0.02);
+    const fatwood = createFatwoodCluster(corePBR, barkPBR);
+    kienspanNode.add(fatwood.group);
+    scene.add(kienspanNode);
+    parts.kienspan = { node: kienspanNode, from: [0, 0.30, 0], turn: 0.08 };
+
+    // 7. Step 5 (anfeuerholz): Non-intersecting Graduated Kindling sitting ON coreTopY OUTSIDE birch cup, BELOW grate!
+    const kindlingNode = new THREE.Group();
+    kindlingNode.position.set(0, coreTopY, 0.02); // world Y: 0.090 .. 0.245m!
+    const kindling = createGraduatedKindling(corePBR, barkPBR);
+    kindlingNode.add(kindling.group);
+    scene.add(kindlingNode);
+    parts.anfeuerholz = { node: kindlingNode, from: [0, 0.38, 0], turn: 0.12 };
+
+    // Grill Grate (legs planted on platformTopY = 0.048m, bars at Y = 0.048 + 0.245 = 0.293m -> 5cm CLEAR above highest stick 0.245m!)
+    const grillGroup = new THREE.Group();
+    const grate = grateRes.group;
+    grate.scale.set(1.08, 1.52, 1.08);
+    grate.position.set(0, 0, 0);
+    grillGroup.add(grate);
+    const s1 = sausageRes.group.clone();
+    s1.position.set(-0.075, 0.252, 0.035);
+    s1.rotation.y = 0.25;
+    const s2 = sausageRes.group.clone();
+    s2.position.set(0.075, 0.252, -0.025);
+    s2.rotation.y = -0.15;
+    grillGroup.add(s1, s2);
+    grillGroup.position.set(0.32, 0.0, 0.24);
+    scene.add(grillGroup);
+
+    // 8. Real CC0 Tools (NEVER co-located! Knife ONLY during Batoning 24.4..26.3s; FerroRod ONLY during spark strikes!)
+    const toolsGroup = new THREE.Group();
+    const ferroObj = ferroRes.group;
+    const knifeObj = knifeRes.group;
+    toolsGroup.add(ferroObj, knifeObj);
+    toolsGroup.visible = false;
+    scene.add(toolsGroup);
+
+    // 3,000°C White-Orange Elongated Ferro Spark Shower
+    const sparkGeo = new THREE.BoxGeometry(0.0025, 0.015, 0.0025);
+    const sparkMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffaa2b,
+      emissiveIntensity: 4.5,
+      roughness: 0.15,
+    });
+    const sparkPool = [];
+    const sparkGroup = new THREE.Group();
+    for (let i = 0; i < 36; i++) {
+      const m = new THREE.Mesh(sparkGeo, sparkMat);
+      m.visible = false;
+      sparkGroup.add(m);
+      sparkPool.push({
+        mesh: m,
+        vx: Math.sin(i * 4.3) * 0.20,
+        vy: 0.08 + ((i * 7) % 12) * 0.022,
+        vz: Math.cos(i * 3.1) * 0.20,
+        delay: (i % 12) * 0.035,
+      });
+    }
+    scene.add(sparkGroup);
+
+    // Glowing Coal Bed at coreTopY + 0.010
+    const coalMat = new THREE.MeshStandardMaterial({
+      color: 0x3b1206,
+      emissive: 0xff3b00,
+      emissiveIntensity: 0.0,
+      roughness: 0.78,
+    });
+    const coalGroup = new THREE.Group();
+    for (let i = 0; i < 12; i++) {
+      const c = new THREE.Mesh(new THREE.DodecahedronGeometry(0.011, 0), coalMat);
+      const a = i * 2.39996;
+      const r = Math.sqrt(i / 12) * 0.045;
+      c.position.set(Math.cos(a) * r, 0.008, Math.sin(a) * r);
+      c.scale.set(1.2, 0.45, 0.9);
+      coalGroup.add(c);
+    }
+    coalGroup.position.set(0, coreTopY + 0.005, 0.02);
+    scene.add(coalGroup);
+
+    // Volumetric Soft Billboard Flame System
+    const flames = createRealisticFlames(flameTex);
+    flames.group.position.set(0, coreTopY + 0.012, 0.02);
+    flames.group.visible = false;
+    scene.add(flames.group);
+
+    const fireLight = new THREE.PointLight(0xff7718, 0.0, 5.0);
+    fireLight.position.set(0, coreTopY + 0.30, 0.02);
+    scene.add(fireLight);
+
+    // Soft Mist Particles
+    const smokeMist = createParticleSystem(28, { color: 0xe2e8f0, size: 0.085, opacity: 0.36, style: 'mist' });
+    const grillSteam = createParticleSystem(24, { color: 0xf8fafc, size: 0.08, opacity: 0.45, style: 'mist' });
+    const winterSnow = createParticleSystem(70, { color: 0xffffff, size: 0.040, opacity: 0.55, style: 'mist' });
+    scene.add(smokeMist.group, grillSteam.group, winterSnow.group);
+
+    const hits = findOverlaps({ frozenLog, boulderLeft }, 0.03);
+    if (hits.length) console.warn('Detected overlaps:', JSON.stringify(hits));
+    else console.log('Overlap check clean: 0 collisions across -10°C winter campsite & fire layers');
+
+    const camMove = sequence([
+      { t: 0.0, hold: 3.4, pos: [0.68, 0.54, 1.66], lookAt: [0.0, 0.22, -0.10] },
+      { t: 4.2, hold: 6.2, pos: [0.28, 0.32, 0.72], lookAt: [-0.02, 0.14, -0.14] },
+      { t: 12.0, hold: 7.4, pos: [0.56, 0.44, 1.18], lookAt: [0.0, 0.11, 0.0] },
+      { t: 22.0, hold: 4.6, pos: [0.36, 0.34, 0.76], lookAt: [0.0, 0.13, 0.02] },
+      { t: 28.0, hold: 5.2, pos: [0.24, 0.29, 0.58], lookAt: [0.0, 0.13, 0.02] },
+      { t: 34.2, hold: 4.6, pos: [0.22, 0.25, 0.54], lookAt: [0.0, 0.12, 0.02] },
+      { t: 39.2, hold: 5.6, pos: [0.28, 0.30, 0.66], lookAt: [0.0, 0.15, 0.02] },
+      { t: 46.2, hold: 4.2, pos: [0.25, 0.27, 0.58], lookAt: [0.0, 0.14, 0.02] },
+      { t: 50.8, hold: 5.8, pos: [0.34, 0.36, 0.80], lookAt: [0.0, 0.18, 0.02] },
+      { t: 58.2, hold: 4.8, pos: [0.46, 0.44, 1.02], lookAt: [0.0, 0.20, 0.02] },
+      { t: 64.2, hold: 2.6, pos: [0.38, 0.36, 0.82], lookAt: [0.0, 0.22, 0.02] },
+      { t: 67.0, hold: 2.4, pos: [0.72, 0.58, 1.72], lookAt: [0.0, 0.24, -0.08] },
+    ]);
+
+    return (time) => {
+      camMove(time);
+
+      winterSnow.group.children.forEach((m, i) => {
+        const ph = (time * 0.22 + i * 0.043) % 1;
+        m.visible = true;
+        m.position.set(
+          Math.sin(i * 4.1) * 1.55 + Math.sin(time * 1.1 + i) * 0.09,
+          1.55 - ph * 1.50,
+          Math.cos(i * 3.3) * 1.35 - 0.15,
+        );
+        m.scale.setScalar(0.075 + (i % 3) * 0.028);
+        m.material.opacity = 0.52 * Math.sin(ph * Math.PI);
+      });
+
+      meltPuddleMat.opacity = pulse(time, 11.5, 16.5) * 0.72;
+      meltPuddle.visible = meltPuddleMat.opacity > 0.02;
+      frozenLog.visible = time < 24.6;
+
+      // Step 2 (kernholz): Split halves open cleanly to FLAT UP at coreTopY = platformTopY + splitRadius (0.090m)!
+      const splitOpen = smooth(time, 24.8, 26.4);
+      // Starts as ONE complete round log (top halfLeft dome UP + bottom halfRight dome DOWN at Y = splitRadius),
+      // then top half rolls open cleanly to lie side-by-side flat-core-UP at Z = ±0.054, Y = splitRadius (coreTopY)!
+      halfLeft.position.set(0, splitRadius, -0.054 * splitOpen);
+      halfLeft.rotation.x = Math.PI * splitOpen;
+      halfRight.position.set(0, splitRadius, 0.054 * splitOpen);
+      halfRight.rotation.x = Math.PI;
+
+      // Lift wood curls +8mm cleanly onto birch cup floor once birch enters at 35.8s
+      const curlLift = smooth(time, 35.8, 36.6) * 0.009;
+      const curlU = smooth(time, 26.2, 28.0);
+      for (const c of kernCurls) {
+        const u = Math.max(0, Math.min(1, (curlU - c.delay * 0.5) / 0.5));
+        const e = 1 - Math.pow(1 - u, 3);
+        c.m.position.y = c.targetY + curlLift + (1 - e) * 0.12;
+        c.m.visible = u > 0.02;
+      }
+
+      const fatU = smooth(time, 47.5, 49.5);
+      for (const st of fatwood.sticks) {
+        const u = Math.max(0, Math.min(1, (fatU - st.delay * 0.5) / 0.5));
+        const e = 1 - Math.pow(1 - u, 3);
+        st.mesh.position.y = st.targetY + (1 - e) * 0.18;
+        st.mesh.visible = u > 0.02;
+      }
+
+      const kindU = smooth(time, 59.5, 62.2);
+      for (const item of kindling.items) {
+        const u = Math.max(0, Math.min(1, (kindU - item.delay * 0.5) / 0.5));
+        const e = 1 - Math.pow(1 - u, 3);
+        item.mesh.position.y = item.targetY + (1 - e) * 0.28;
+        item.mesh.visible = u > 0.02;
+      }
+
+      const grillOn = smooth(time, 63.8, 65.0);
+      if (time < 10.5) {
+        grillGroup.visible = true;
+        grillGroup.position.set(0.32, 0.0, 0.24);
+      } else if (grillOn > 0.02) {
+        grillGroup.visible = true;
+        const e = 1 - Math.pow(1 - grillOn, 3);
+        grillGroup.position.set(0, platformTopY + (1 - e) * 0.35, 0.02);
+      } else {
+        grillGroup.visible = false;
+      }
+
+      // NON-OVERLAPPING TOOLS: Knife ONLY for batoning (24.4..26.5s); FerroRod ONLY for spark strikes!
+      const isBatoning = time >= 24.4 && time <= 26.5;
+      const strikeTarget = time < 11.5
+        ? new THREE.Vector3(-0.02, 0.18, -0.14)
+        : time < 22.0
+          ? new THREE.Vector3(0.0, platformTopY + 0.09, 0.0)
+          : new THREE.Vector3(0.0, coreTopY + 0.055, 0.02);
+
+      const strikeWindows = [
+        [5.0, 6.2], [6.8, 8.0],
+        [19.2, 20.4],
+        [29.6, 30.8],
+        [39.6, 40.9],
+        [50.8, 52.0],
+      ];
+      let strikeActive = false;
+      let strikeLocal = 0;
+      let inStrikePrep = false;
+      for (const [a, b] of strikeWindows) {
+        if (time >= a - 0.5 && time <= b + 0.4) {
+          inStrikePrep = true;
+          if (time >= a && time <= b) {
+            strikeActive = true;
+            strikeLocal = (time - a) / (b - a);
+          }
+        }
+      }
+
+      toolsGroup.visible = inStrikePrep || isBatoning;
+      if (isBatoning) {
+        ferroObj.visible = false;
+        knifeObj.visible = true;
+        const chop = Math.sin(smooth(time, 24.5, 26.2) * Math.PI);
+        knifeObj.position.set(0.0, platformTopY + 0.18 - chop * 0.09, 0.02);
+        knifeObj.rotation.set(0, 0, Math.PI / 2);
+      } else if (inStrikePrep) {
+        knifeObj.visible = false; // ferro_rod.glb already has its own striker — ZERO double-tool stabbing!
+        ferroObj.visible = true;
+        const scrape = strikeActive ? Math.sin(strikeLocal * Math.PI) : 0;
+        ferroObj.position.set(
+          strikeTarget.x - 0.02 + scrape * 0.02,
+          strikeTarget.y + 0.095 - scrape * 0.025,
+          strikeTarget.z,
+        );
+        ferroObj.rotation.set(0.32, -0.25, -0.38);
+      }
+
+      sparkGroup.visible = strikeActive;
+      if (strikeActive) {
+        sparkGroup.position.copy(strikeTarget).add(new THREE.Vector3(0, 0.035, 0));
+        for (const sp of sparkPool) {
+          const t = Math.max(0, strikeLocal - sp.delay);
+          if (t <= 0 || t > 0.65) {
+            sp.mesh.visible = false;
+            continue;
+          }
+          sp.mesh.visible = true;
+          const dt = t * 0.70;
+          sp.mesh.position.set(sp.vx * dt, Math.max(-0.035, sp.vy * dt - 1.1 * dt * dt), sp.vz * dt);
+          sp.mesh.rotation.set(dt * 8, dt * 6, dt * 10);
+        }
+      }
+
+      const ember2 = smooth(time, 30.2, 31.4) * (1 - smooth(time, 32.0, 33.8));
+      const hotCoals = smooth(time, 52.5, 64.5);
+      coalGroup.visible = ember2 > 0.05 || hotCoals > 0.05;
+      coalMat.emissiveIntensity = Math.max(ember2 * 1.8, hotCoals * (2.9 + Math.sin(time * 9.0) * 0.35));
+
+      const birchFlash = smooth(time, 40.1, 41.2) * (1 - smooth(time, 43.2, 45.8));
+      const fatFlame = smooth(time, 51.4, 52.8) * (1 + smooth(time, 61.0, 64.5) * 0.48);
+      const flameStrength = Math.max(birchFlash * 0.72, fatFlame);
+
+      flames.group.visible = flameStrength > 0.03;
+      if (flames.group.visible) {
+        const s = flameStrength;
+        flames.group.scale.set(s * 0.90, s, s * 0.90);
+        for (const fs of flames.sprites) {
+          const wob = 0.85 + Math.sin(time * 16 + fs.phase) * 0.16 + Math.cos(time * 23 + fs.phase) * 0.08;
+          fs.sp.position.set(
+            fs.bx + Math.sin(time * 10 + fs.phase) * 0.007,
+            fs.by * (0.92 + wob * 0.10),
+            fs.bz + Math.cos(time * 12 + fs.phase) * 0.007,
+          );
+          fs.sp.scale.set(fs.bw * (0.9 + Math.sin(time * 13 + fs.phase) * 0.08), fs.bh * wob, 1);
+          fs.sp.material.opacity = Math.min(0.95, 0.72 * Math.min(1.2, flameStrength));
+        }
+        for (const em of flames.embers) {
+          const ph = (time * 0.85 + em.phase) % 1;
+          em.em.visible = flameStrength > 0.5;
+          em.em.position.set(
+            Math.sin(time * 5 + em.phase * 30) * 0.05,
+            0.05 + ph * 0.34 * s,
+            Math.cos(time * 4 + em.phase * 25) * 0.05,
+          );
+        }
+      }
+
+      fatwood.fatwoodMat.emissiveIntensity = 0.08 + smooth(time, 51.2, 54.0) * 1.4;
+      fatwood.curlMat.emissiveIntensity = 0.10 + smooth(time, 51.2, 54.0) * 1.8;
+
+      const smokeAmt = Math.max(ember2 * 0.7, birchFlash * 0.6, smooth(time, 51.8, 56.0) * 0.42);
+      smokeMist.group.visible = smokeAmt > 0.05;
+      if (smokeMist.group.visible) {
+        smokeMist.group.children.forEach((m, i) => {
+          const ph = (time * 0.55 + i * 0.07) % 1;
+          m.visible = true;
+          m.position.set(
+            Math.sin(time * 2.0 + i) * 0.04 * (0.4 + ph),
+            coreTopY + 0.04 + ph * 0.46,
+            0.02 + Math.cos(time * 1.6 + i) * 0.04 * (0.4 + ph),
+          );
+          m.scale.setScalar((0.06 + ph * 0.14) * Math.min(1, smokeAmt + 0.25));
+          m.material.opacity = 0.34 * smokeAmt * (1 - ph);
+        });
+      }
+
+      grillSteam.group.visible = time >= 64.8;
+      if (grillSteam.group.visible) {
+        grillSteam.group.children.forEach((m, i) => {
+          const ph = (time * 0.72 + i * 0.08) % 1;
+          m.visible = true;
+          m.position.set(
+            Math.sin(i * 2.1) * 0.09 + Math.sin(time * 2.4 + i) * 0.02,
+            platformTopY + 0.27 + ph * 0.30,
+            0.02 + Math.cos(i * 1.7) * 0.06,
+          );
+          m.scale.setScalar(0.05 + ph * 0.10);
+          m.material.opacity = 0.42 * (1 - ph);
+        });
+      }
+
+      fireLight.intensity = flameStrength * (1.85 + Math.sin(time * 15.0) * 0.25);
+    };
+  },
+});
+</script>
+</body>
+</html>

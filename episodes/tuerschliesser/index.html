@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Türschließer — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #161d27; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createStudioLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem } from '/factory/render/threejs/kit/environments/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+async function loadWoodPBR(loader) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/brown_planks_09/brown_planks_09_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+function makeSoftSparkTexture(rgbStr = '248, 113, 113') {
+  const cv = document.createElement('canvas');
+  cv.width = 96; cv.height = 96;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(48, 48, 2, 48, 48, 46);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
+  g.addColorStop(0.28, `rgba(${rgbStr}, 0.65)`);
+  g.addColorStop(0.65, `rgba(${rgbStr}, 0.14)`);
+  g.addColorStop(1.0, `rgba(${rgbStr}, 0.0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 96, 96);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeWindowGradientTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0.0, '#bae6fd');
+  g.addColorStop(0.55, '#e0f2fe');
+  g.addColorStop(1.0, '#fef3c7');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCoilSpring(len = 0.24, rad = 0.042, turns = 9, wireR = 0.0085, mat, withHooks = false) {
+  const pts = [];
+  if (withHooks) {
+    // Realistic bent wire eye loop wrapping clevis pin at x=0
+    pts.push(new THREE.Vector3(-0.014, 0.014, 0));
+    pts.push(new THREE.Vector3(-0.018, 0.0, 0));
+    pts.push(new THREE.Vector3(0.0, -0.016, 0));
+    pts.push(new THREE.Vector3(0.032, 0.0, rad));
+  }
+  const xStart = withHooks ? 0.042 : 0.0;
+  const xEnd = withHooks ? len - 0.042 : len;
+  const N = turns * 18;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const x = THREE.MathUtils.lerp(xStart, xEnd, u);
+    const a = u * turns * Math.PI * 2;
+    pts.push(new THREE.Vector3(x, Math.sin(a) * rad, Math.cos(a) * rad));
+  }
+  if (withHooks) {
+    pts.push(new THREE.Vector3(len - 0.032, 0.0, rad));
+    pts.push(new THREE.Vector3(len, -0.016, 0));
+    pts.push(new THREE.Vector3(len + 0.018, 0.0, 0));
+    pts.push(new THREE.Vector3(len + 0.014, 0.014, 0));
+  }
+  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, wireR, 8, false), mat);
+}
+
+function createClevisLug(mat, pinMat) {
+  const g = new THREE.Group();
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.058, 0.014), mat);
+  const ear1 = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.028, 0.030), mat);
+  ear1.position.set(0, 0.014, 0.018);
+  const ear2 = ear1.clone();
+  ear2.position.set(0, -0.014, 0.018);
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.046, 12), pinMat);
+  pin.position.set(0.005, 0, 0.022);
+  // Two dark hex screw heads mounting the baseplate
+  [-0.018, 0.018].forEach((sx) => {
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.018, 6), pinMat);
+    bolt.rotation.x = Math.PI / 2;
+    bolt.position.set(sx, 0, 0.004);
+    g.add(bolt);
+  });
+  g.add(plate, ear1, ear2, pin);
+  return g;
+}
+
+function create3DArrow(colorHex, length = 0.18, shaftR = 0.011, headR = 0.028, headLen = 0.055) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex, emissive: colorHex, emissiveIntensity: 0.72, roughness: 0.25, metalness: 0.2,
+  });
+  const shaftLen = Math.max(0.04, length - headLen);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(shaftR, shaftR, shaftLen, 12), mat);
+  shaft.rotation.z = -Math.PI / 2;
+  shaft.position.x = shaftLen / 2;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(headR, headLen, 14), mat);
+  head.rotation.z = -Math.PI / 2;
+  head.position.x = shaftLen + headLen / 2;
+  g.add(shaft, head);
+  g.userData.mat = mat;
+  return g;
+}
+
+function createFlowChevron(mat) {
+  const g = new THREE.Group();
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.022, 8), mat);
+  tail.rotation.z = -Math.PI / 2;
+  tail.position.x = -0.011;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.022, 10), mat);
+  tip.rotation.z = -Math.PI / 2;
+  tip.position.x = 0.011;
+  g.add(tail, tip);
+  return g;
+}
+
+/** Exact 2D XZ inverse kinematics solving elbow between pinion P and door bracket B */
+function solveArmIK(px, pz, bx, bz, L1, L2) {
+  const dx = bx - px;
+  const dz = bz - pz;
+  let d = Math.hypot(dx, dz);
+  d = Math.max(0.06, Math.min(L1 + L2 - 0.004, d));
+  const cosA = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
+  const clamped = Math.max(-1, Math.min(1, cosA));
+  const baseAng = Math.atan2(dz, dx);
+  const offsetAng = Math.acos(clamped);
+  const ang = baseAng + offsetAng;
+  return {
+    ex: px + Math.cos(ang) * L1,
+    ez: pz + Math.sin(ang) * L1,
+  };
+}
+
+function getDoorAngle(t) {
+  // 0..1.5s: Push door smoothly open from closed -> stays open 1.5..8.35s ("bleibt einfach stehen" -> "Feder dran")
+  if (t < 1.5) return THREE.MathUtils.lerp(0.0, 1.04, smooth(t, 0.15, 1.4));
+  if (t < 8.35) return 1.04;
+  if (t < 8.95) return THREE.MathUtils.lerp(1.04, 0.0, Math.pow(smooth(t, 8.40, 8.92), 1.8));
+  if (t < 9.75) return Math.abs(Math.sin(smooth(t, 8.92, 9.35) * Math.PI)) * 0.045;
+  if (t < 10.50) return THREE.MathUtils.lerp(0.0, 0.92, smooth(t, 9.75, 10.35));
+  if (t < 10.95) return THREE.MathUtils.lerp(0.92, 0.0, Math.pow(smooth(t, 10.52, 10.92), 1.8));
+  if (t < 12.80) return Math.abs(Math.sin(smooth(t, 10.92, 11.35) * Math.PI)) * 0.04;
+
+  // Stage 1 (hydraulik_zylinder 12.8..25.8s): open -> slow dampened close -> heavy reverse push test ("richtig schwer an")
+  if (t < 17.0) return THREE.MathUtils.lerp(0.0, 1.02, smooth(t, 15.0, 16.8));
+  if (t < 22.0) return THREE.MathUtils.lerp(1.02, 0.0, smooth(t, 17.2, 21.6));
+  if (t < 25.8) return THREE.MathUtils.lerp(0.0, 0.85, smooth(t, 22.5, 25.6));
+
+  // Stage 2 (einwegventil 25.8..42.4s): settle -> free fast open (30.2..33.8s) -> ball seals -> stops shy at 39.2..42.4s
+  if (t < 29.5) return THREE.MathUtils.lerp(0.85, 0.0, smooth(t, 25.8, 28.0));
+  if (t < 34.4) return THREE.MathUtils.lerp(0.0, 1.05, smooth(t, 29.8, 33.4));
+  if (t < 43.2) return THREE.MathUtils.lerp(1.05, 0.14, smooth(t, 34.8, 39.2));
+
+  // Stage 3 (endschlag 42.4..49.0s): open slightly -> slow close to 0.24 -> Endschlag surge (45.6..47.7s) -> latch click 47.72s!
+  if (t < 45.0) return THREE.MathUtils.lerp(0.14, 0.65, smooth(t, 43.3, 44.8));
+  if (t < 45.8) return THREE.MathUtils.lerp(0.65, 0.24, smooth(t, 45.05, 45.75));
+  if (t < 48.2) return THREE.MathUtils.lerp(0.24, 0.0, Math.pow(smooth(t, 45.85, 47.72), 1.35));
+
+  // Hold completely closed & latched (48.2..51.2s) while cover mounts, then clean 1-cycle demo -> hold closed (56.2..58.5s) for seamless loop!
+  if (t < 51.2) return 0.0;
+  if (t < 52.8) return THREE.MathUtils.lerp(0.0, 0.90, smooth(t, 51.3, 52.6));
+  if (t < 56.2) return THREE.MathUtils.lerp(0.90, 0.0, smooth(t, 53.0, 56.0));
+  return 0.0;
+}
+
+createScene({
+  background: 0x161d27,
+  hdri: '/assets/hdri/studio_small_09_1k.hdr',
+  envIntensity: 0.36,
+  light: createStudioLighting,
+  exposure: 0.92,
+  fov: 38,
+  postprocessing: {
+    bloom: { strength: 0.08, radius: 0.26, threshold: 1.50 },
+  },
+  async build({ scene, parts, sequence, lights }) {
+    const loader = new THREE.TextureLoader();
+    const wood = await loadWoodPBR(loader);
+    const redSpark = makeSoftSparkTexture('248, 113, 113');
+
+    if (lights.key) {
+      lights.key.position.set(2.2, 4.4, 3.6);
+      lights.key.intensity = 2.15;
+      lights.key.shadow.bias = -0.0004;
+    }
+    if (lights.fill) {
+      lights.fill.intensity = 0.44;
+    }
+    const backRoomLamp = new THREE.PointLight(0xffedd5, 1.95, 5.2, 1.4);
+    backRoomLamp.position.set(0.15, 1.95, -1.25);
+    scene.add(backRoomLamp);
+
+    const doorSpot = new THREE.SpotLight(0xfffbeb, 1.65, 5.5, Math.PI * 0.28, 0.65, 1.2);
+    doorSpot.position.set(0.65, 3.1, 2.4);
+    doorSpot.target.position.set(0, 1.5, 0);
+    scene.add(doorSpot, doorSpot.target);
+
+    // Rich Hallway Hardwood Floor
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(8.5, 0.2, 8.5),
+      new THREE.MeshStandardMaterial({
+        map: wood.map, normalMap: wood.normalMap, roughnessMap: wood.roughnessMap,
+        color: 0x916e4f, roughness: 0.58, metalness: 0.05,
+      })
+    );
+    floor.position.set(0, -0.10, 0);
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Deeper Warm Slate Inner Room
+    const innerRoomBack = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.0, 4.0),
+      new THREE.MeshStandardMaterial({ color: 0x625d56, roughness: 0.90 })
+    );
+    innerRoomBack.position.set(0, 1.8, -2.25);
+    innerRoomBack.receiveShadow = true;
+    scene.add(innerRoomBack);
+
+    const backWindow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.35, 1.25),
+      new THREE.MeshBasicMaterial({ map: makeWindowGradientTexture() })
+    );
+    backWindow.position.set(0.1, 1.55, -2.22);
+    scene.add(backWindow);
+
+    const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x2f3a47, roughness: 0.45, metalness: 0.15 });
+    const winMullionV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1.27, 0.035), winFrameMat);
+    winMullionV.position.set(0.1, 1.55, -2.20);
+    const winMullionH = new THREE.Mesh(new THREE.BoxGeometry(1.37, 0.045, 0.035), winFrameMat);
+    winMullionH.position.set(0.1, 1.55, -2.20);
+    const winSill = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.065, 0.075), winFrameMat);
+    winSill.position.set(0.1, 0.92, -2.18);
+    scene.add(winMullionV, winMullionH, winSill);
+
+    const backSkirt = new THREE.Mesh(
+      new THREE.BoxGeometry(6.5, 0.12, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0x2d221b, roughness: 0.60 })
+    );
+    backSkirt.position.set(0, 0.06, -2.22);
+    scene.add(backSkirt);
+
+    // Front Hallway Wall + Architectural Side Corridor Wall for genuine 3/4 room depth
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xa69f94, roughness: 0.86, metalness: 0.02 });
+    const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.6, 0.14), wallMat);
+    wallLeft.position.set(-1.74, 1.8, -0.02);
+    wallLeft.receiveShadow = true;
+    const wallRight = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.6, 0.14), wallMat);
+    wallRight.position.set(1.74, 1.8, -0.02);
+    wallRight.receiveShadow = true;
+    const wallTop = new THREE.Mesh(new THREE.BoxGeometry(1.10, 1.45, 0.14), wallMat);
+    wallTop.position.set(0, 2.87, -0.02);
+    wallTop.receiveShadow = true;
+    const sideWallL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.6, 4.0), wallMat);
+    sideWallL.position.set(-1.65, 1.8, 1.9);
+    sideWallL.receiveShadow = true;
+    scene.add(wallLeft, wallRight, wallTop, sideWallL);
+
+    const skirtMat = new THREE.MeshStandardMaterial({ color: 0x2d221b, roughness: 0.60 });
+    const skirtL = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.12, 0.16), skirtMat);
+    skirtL.position.set(-1.74, 0.06, -0.02);
+    const skirtR = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.12, 0.16), skirtMat);
+    skirtR.position.set(1.74, 0.06, -0.02);
+    const skirtSide = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 4.0), skirtMat);
+    skirtSide.position.set(-1.64, 0.06, 1.9);
+    scene.add(skirtL, skirtR, skirtSide);
+
+    const [cadRes, knobRes] = await Promise.all([
+      loadModel('models/door_closer_parts.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/brass-doorknob/brass-doorknob.glb', { targetHeight: 0.13, groundY: null }),
+    ]);
+    const cadMap = {};
+    cadRes.group.traverse((c) => {
+      if (c.isMesh && c.name) cadMap[c.name] = c;
+    });
+    const findPart = (n) => cadMap[n] || null;
+
+    const doorFrame = findPart('door_frame');
+    const doorFrameCut = findPart('door_frame_cut');
+    const strikePlate = findPart('strike_plate');
+    const doorLeaf = findPart('door_leaf');
+    const latchBolt = findPart('latch_bolt');
+    const pinionGear = findPart('pinion_gear');
+    const rackPiston = findPart('rack_piston');
+    const cylCutaway = findPart('cyl_cutaway');
+    const throttleScrew = findPart('throttle_screw');
+    const checkBall = findPart('check_ball');
+    const endGroove = findPart('end_groove');
+    const closerCover = findPart('closer_cover');
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xf1ece3, roughness: 0.42, metalness: 0.04 });
+    if (doorFrame) {
+      doorFrame.material = frameMat;
+      doorFrame.castShadow = true;
+      doorFrame.receiveShadow = true;
+      scene.add(doorFrame);
+    }
+    if (doorFrameCut) {
+      doorFrameCut.material = frameMat;
+      doorFrameCut.castShadow = true;
+      doorFrameCut.receiveShadow = true;
+      doorFrameCut.visible = false;
+      scene.add(doorFrameCut);
+    }
+    if (strikePlate) {
+      strikePlate.material = new THREE.MeshStandardMaterial({ color: 0xe3b14d, metalness: 0.90, roughness: 0.18 });
+      scene.add(strikePlate);
+    }
+
+    // Hinged Door Leaf Group rotating cleanly around hinge line X = -0.428, Z = 0.02
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.428, 0.0, 0.02);
+    scene.add(doorPivot);
+
+    if (doorLeaf) {
+      doorLeaf.material = new THREE.MeshStandardMaterial({
+        map: wood.map, normalMap: wood.normalMap, roughnessMap: wood.roughnessMap,
+        color: 0xa66f42, roughness: 0.50, metalness: 0.05,
+      });
+      doorLeaf.castShadow = true;
+      doorLeaf.receiveShadow = true;
+      doorPivot.add(doorLeaf);
+    }
+    if (latchBolt) {
+      latchBolt.material = new THREE.MeshStandardMaterial({ color: 0xf2c14e, metalness: 0.92, roughness: 0.16 });
+      doorPivot.add(latchBolt);
+    }
+
+    const hingeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.88, roughness: 0.22 });
+    [0.35, 1.75].forEach((hy) => {
+      const hPin = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.095, 14), hingeMat);
+      hPin.position.set(0, hy, 0.025);
+      doorPivot.add(hPin);
+    });
+
+    const knob = knobRes.group;
+    knob.position.set(0.76, 1.00, 0.036);
+    doorPivot.add(knob);
+
+    // Realistic Steel Clevis Lugs & Pins (Door + Header) for Bare Spring + Closer Arm
+    const lugSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.86, roughness: 0.26 });
+    const pinSteelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.92, roughness: 0.18 });
+    const doorLug = createClevisLug(lugSteelMat, pinSteelMat);
+    doorLug.position.set(0.39, 2.02, 0.026);
+    doorPivot.add(doorLug);
+
+    const bareFrameLug = createClevisLug(lugSteelMat, pinSteelMat);
+    bareFrameLug.position.set(-0.40, 2.18, 0.068);
+    scene.add(bareFrameLug);
+
+    // Stage 0 REALISTIC Hook-End Exposed Steel Return Spring (4.6..13.4s)
+    const bareSpringMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.18 });
+    const bareSpringGroup = new THREE.Group();
+    const bareSpring = createCoilSpring(1.0, 0.038, 12, 0.0082, bareSpringMat, true);
+    bareSpring.castShadow = true;
+    bareSpringGroup.add(bareSpring);
+    scene.add(bareSpringGroup);
+
+    // Silent Force Arrows
+    const slamPullArrow = create3DArrow(0xef4444, 0.24, 0.012, 0.032, 0.060);
+    scene.add(slamPullArrow);
+    const heavyResistArrow = create3DArrow(0xef4444, 0.22, 0.012, 0.030, 0.055);
+    scene.add(heavyResistArrow);
+
+    // Closer Mechanical Housing Origin centered above header (Y = 2.21, Z = 0.085)
+    const closerOrigin = new THREE.Group();
+    closerOrigin.position.set(0.0, 2.21, 0.085);
+    scene.add(closerOrigin);
+
+    // Step 1: parts.hydraulik_zylinder
+    const hydGroup = new THREE.Group();
+    closerOrigin.add(hydGroup);
+    parts.hydraulik_zylinder = { node: hydGroup, from: [0, 0.65, 0], turn: 0 };
+
+    if (cylCutaway) {
+      cylCutaway.material = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.80, roughness: 0.28 });
+      cylCutaway.castShadow = true;
+      hydGroup.add(cylCutaway);
+    }
+    if (throttleScrew) {
+      throttleScrew.material = new THREE.MeshStandardMaterial({ color: 0xe3b14d, metalness: 0.90, roughness: 0.20 });
+      hydGroup.add(throttleScrew);
+    }
+
+    // Inner bright brushed-steel liner sleeve
+    const innerBoreGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.83, 28, 1, true, Math.PI * 0.08, Math.PI * 1.15);
+    innerBoreGeo.rotateZ(-Math.PI / 2);
+    const innerBore = new THREE.Mesh(
+      innerBoreGeo,
+      new THREE.MeshStandardMaterial({ color: 0xaab4c2, metalness: 0.72, roughness: 0.30, side: THREE.BackSide })
+    );
+    hydGroup.add(innerBore);
+
+    // Rich Liquid Amber Hydraulic Oil Fill + Glowing Upper Throttle Canal Ribbon (open-ended cylinder so no flat end-cap brick!)
+    const oilLeftMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.24,
+      transparent: true, opacity: 0.28, roughness: 0.08, clearcoat: 1.0, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const oilGeo = new THREE.CylinderGeometry(0.062, 0.062, 1.0, 22, 1, true, 0, Math.PI);
+    oilGeo.rotateZ(-Math.PI / 2);
+    const oilLeftMesh = new THREE.Mesh(oilGeo, oilLeftMat);
+    oilLeftMesh.renderOrder = 3;
+    hydGroup.add(oilLeftMesh);
+
+    const oilRightMesh = new THREE.Mesh(oilGeo, new THREE.MeshPhysicalMaterial({
+      color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.18,
+      transparent: true, opacity: 0.22, roughness: 0.08, clearcoat: 1.0, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    oilRightMesh.renderOrder = 3;
+    hydGroup.add(oilRightMesh);
+
+    const ductOilRibbon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.011, 0.011, 0.73, 10),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.45 })
+    );
+    ductOilRibbon.rotation.z = -Math.PI / 2;
+    ductOilRibbon.position.set(-0.01, 0.076, 0.008);
+    hydGroup.add(ductOilRibbon);
+
+    // EXACT 1:1 MESHING PINION AT (X=0, Y=0, Z=+0.050)
+    const pinionWrap = new THREE.Group();
+    pinionWrap.position.set(0.0, 0.0, 0.050);
+    if (pinionGear) {
+      pinionGear.material = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.16 });
+      pinionWrap.add(pinionGear);
+    }
+    hydGroup.add(pinionWrap);
+
+    const pistonWrap = new THREE.Group();
+    if (rackPiston) {
+      rackPiston.material = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.84, roughness: 0.24 });
+      pistonWrap.add(rackPiston);
+    }
+    // Warm brass tapered valve seat ring inside the cutaway piston head
+    const valveSeat = new THREE.Mesh(
+      new THREE.TorusGeometry(0.029, 0.0045, 10, 20),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.88, roughness: 0.22 })
+    );
+    valveSeat.rotation.y = Math.PI / 2;
+    valveSeat.position.set(-0.200, 0, 0);
+    pistonWrap.add(valveSeat);
+
+    // Subtle Seat Seal Contact Halo (ONLY used on valveSeat when check ball snaps shut, NEVER on the door latch!)
+    const seatSealRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.032, 0.004, 10, 20),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.0 })
+    );
+    seatSealRing.rotation.y = Math.PI / 2;
+    seatSealRing.position.set(-0.202, 0, 0);
+    pistonWrap.add(seatSealRing);
+    hydGroup.add(pistonWrap);
+
+    // Machined Steel Spring Guide Collars + High-Contrast Internal Coil Spring
+    const collarGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.012, 20);
+    collarGeo.rotateZ(-Math.PI / 2);
+    const springCollarLeft = new THREE.Mesh(collarGeo, pinSteelMat);
+    const springCollarRight = new THREE.Mesh(collarGeo, pinSteelMat);
+    springCollarRight.position.set(0.408, 0, 0);
+    hydGroup.add(springCollarLeft, springCollarRight);
+
+    const internalSpringMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.90, roughness: 0.20 });
+    const internalSpring = createCoilSpring(1.0, 0.048, 9, 0.0102, internalSpringMat, false);
+    hydGroup.add(internalSpring);
+
+    // Exact 2-Link Kinematic Arm connected cleanly to Pinion Spindle at (0.0, armY, +0.050)
+    const armMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.86, roughness: 0.26 });
+    const armY = -0.168;
+    const armL1 = 0.28;
+    const armL2 = 0.30;
+    const armSeg1Geo = new THREE.BoxGeometry(armL1, 0.024, 0.032);
+    armSeg1Geo.translate(armL1 / 2, 0, 0);
+    const armSeg1 = new THREE.Mesh(armSeg1Geo, armMat);
+    armSeg1.position.set(0.0, armY, 0.050);
+
+    const armSeg2Geo = new THREE.BoxGeometry(armL2, 0.021, 0.028);
+    armSeg2Geo.translate(armL2 / 2, 0, 0);
+    const armSeg2 = new THREE.Mesh(armSeg2Geo, armMat);
+
+    const elbowPin = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.042, 14), hingeMat);
+    const bracketPin = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.042, 14), hingeMat);
+    hydGroup.add(armSeg1, armSeg2, elbowPin, bracketPin);
+
+    // Animated Directional 3D Oil Stream Chevrons (10 clean spaced arrows)
+    const oilChevronMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    const oilChevrons = [];
+    for (let i = 0; i < 10; i++) {
+      const m = createFlowChevron(oilChevronMat);
+      hydGroup.add(m);
+      oilChevrons.push({ m, phase: i / 10, idx: i });
+    }
+
+    // Step 2: parts.einwegventil
+    const valveGroup = new THREE.Group();
+    pistonWrap.add(valveGroup);
+    parts.einwegventil = { node: valveGroup, from: [0, 0.45, 0], turn: 0 };
+    if (checkBall) {
+      checkBall.material = new THREE.MeshStandardMaterial({
+        color: 0xfde047, emissive: 0x92400e, emissiveIntensity: 0.24, metalness: 0.88, roughness: 0.12,
+      });
+      checkBall.position.set(-0.228, 0, 0.004);
+      valveGroup.add(checkBall);
+    }
+    const miniCheckSpring = createCoilSpring(0.036, 0.012, 4, 0.0028, bareSpringMat, false);
+    miniCheckSpring.position.set(-0.285, 0, 0.004);
+    valveGroup.add(miniCheckSpring);
+
+    // Step 3: parts.endschlag
+    const endGroup = new THREE.Group();
+    closerOrigin.add(endGroup);
+    parts.endschlag = { node: endGroup, from: [0, 0.45, 0], turn: 0 };
+    if (endGroove) {
+      endGroove.material = new THREE.MeshStandardMaterial({
+        color: 0xf97316, emissive: 0xc2410c, emissiveIntensity: 0.42, metalness: 0.65, roughness: 0.24,
+      });
+      endGroup.add(endGroove);
+    }
+
+    const coverMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8, metalness: 0.84, roughness: 0.28, transparent: true, opacity: 0.0,
+    });
+    if (closerCover) {
+      closerCover.material = coverMat;
+      closerOrigin.add(closerCover);
+    }
+
+    // Mist Slam Puff + Slam Red Flash (NO halo sprite on latch!)
+    const slamDust = createParticleSystem(24, { color: 0xfef3c7, size: 0.055, opacity: 0.72, style: 'mist' });
+    scene.add(slamDust.group);
+
+    const slamFlash = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: redSpark, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    slamFlash.position.set(0.425, 1.00, 0.06);
+    scene.add(slamFlash);
+
+    // Dynamic 3D Camera Sequence aligned to real 58.5s ElevenLabs voice timestamps!
+    const track = sequence([
+      { t: 0.0, pos: [1.52, 1.62, 2.52], lookAt: [-0.06, 1.38, 0.10], fov: 40 },
+      { t: 2.0, pos: [1.44, 1.66, 2.42], lookAt: [-0.06, 1.38, 0.12], fov: 40 },
+      { t: 6.0, pos: [0.42, 2.34, 1.52], lookAt: [-0.22, 2.12, 0.28], fov: 37 },
+      { t: 8.1, pos: [0.40, 2.32, 1.50], lookAt: [-0.22, 2.12, 0.28], fov: 37 },
+      { t: 8.95, pos: [0.74, 1.06, 1.24], lookAt: [0.36, 1.00, 0.04], fov: 36, shake: 0.032 },
+      { t: 10.95, pos: [0.74, 1.06, 1.24], lookAt: [0.36, 1.00, 0.04], fov: 36, shake: 0.030 },
+      // Stage 1: Elevated oblique macro showing pinion-rack teeth meshing 1:1 + throttle screw & upper oil circuit!
+      { t: 13.2, pos: [0.34, 2.48, 1.30], lookAt: [0.00, 2.20, 0.05], fov: 36 },
+      { t: 18.8, pos: [-0.02, 2.44, 1.12], lookAt: [0.00, 2.20, 0.04], fov: 35 },
+      { t: 23.6, pos: [0.28, 2.40, 1.32], lookAt: [-0.06, 2.18, 0.08], fov: 36 },
+      // Stage 2: Micro close-up held across BOTH check-valve open (30.5..33.8s) AND check-valve seal shut (35.3..38.4s)!
+      { t: 26.8, pos: [-0.20, 2.36, 1.00], lookAt: [-0.14, 2.20, 0.04], fov: 33 },
+      { t: 38.2, pos: [-0.20, 2.36, 1.02], lookAt: [-0.14, 2.20, 0.04], fov: 33 },
+      { t: 40.2, pos: [0.68, 1.03, 1.04], lookAt: [0.40, 1.00, 0.04], fov: 34 },
+      { t: 42.1, pos: [0.68, 1.03, 1.04], lookAt: [0.40, 1.00, 0.04], fov: 34 },
+      // Stage 3: Endschlag groove macro held through 46.5s while orange bypass chevrons leap over piston head!
+      { t: 43.0, pos: [-0.28, 2.42, 1.06], lookAt: [-0.18, 2.20, 0.04], fov: 34 },
+      { t: 46.4, pos: [-0.26, 2.40, 1.08], lookAt: [-0.18, 2.20, 0.04], fov: 34 },
+      // Halo-free crisp brass strike & latch snap macro ("klick, sauber eingerastet!")
+      { t: 47.0, pos: [0.62, 1.04, 0.68], lookAt: [0.39, 1.00, 0.02], fov: 32 },
+      { t: 48.1, pos: [0.62, 1.04, 0.68], lookAt: [0.39, 1.00, 0.02], fov: 32 },
+      // Arrive cleanly BEFORE 49.0s with full headroom so closerCover mounts & SSIM stays > 0.99!
+      { t: 48.95, pos: [1.26, 1.72, 2.52], lookAt: [-0.02, 1.48, 0.06], fov: 40 },
+      { t: 50.1, pos: [1.26, 1.72, 2.52], lookAt: [-0.02, 1.48, 0.06], fov: 40 },
+      { t: 52.2, pos: [1.34, 1.66, 2.52], lookAt: [-0.04, 1.42, 0.08], fov: 40 },
+      { t: 56.2, pos: [1.52, 1.62, 2.52], lookAt: [-0.06, 1.38, 0.10], fov: 40 },
+      { t: 58.5, pos: [1.52, 1.62, 2.52], lookAt: [-0.06, 1.38, 0.10], fov: 40 },
+    ]);
+
+    const _pDoorBracketWorld = new THREE.Vector3();
+    const _vDir = new THREE.Vector3();
+    const _xAxis = new THREE.Vector3(1, 0, 0);
+
+    return (time) => {
+      track(time);
+      const theta = getDoorAngle(time);
+      doorPivot.rotation.y = -theta;
+      doorPivot.updateMatrixWorld(true);
+
+      const hwVis = smooth(time, 6.0, 6.6);
+      doorLug.visible = hwVis > 0.05;
+      bareFrameLug.visible = smooth(time, 6.0, 6.6) * (1 - smooth(time, 13.4, 14.2)) > 0.05;
+
+      // Realistic Spring-Loaded Latch Bolt Retraction over Brass Strike Lip (zero halo!)
+      if (latchBolt) {
+        const ride1 = Math.exp(-Math.pow((time - 8.88) / 0.09, 2));
+        const ride2 = Math.exp(-Math.pow((time - 10.88) / 0.09, 2));
+        const rideFinal = Math.exp(-Math.pow((time - 47.55) / 0.12, 2));
+        const retract = Math.max(ride1, ride2, rideFinal);
+        latchBolt.position.x = -retract * 0.022;
+      }
+
+      _pDoorBracketWorld.set(0.39, 2.02, 0.048).applyMatrix4(doorPivot.matrixWorld);
+
+      // Stage 0 Exposed Bare Return Spring Anchored Between Clevis Pins (6.2..14.2s)
+      const bareIn = smooth(time, 6.1, 6.7) * (1 - smooth(time, 13.4, 14.2));
+      bareSpringGroup.visible = bareIn > 0.02;
+      if (bareSpringGroup.visible) {
+        const anchor = new THREE.Vector3(-0.395, 2.18, 0.090);
+        const dir = new THREE.Vector3().subVectors(_pDoorBracketWorld, anchor);
+        const dist = Math.max(0.10, dir.length());
+        bareSpringGroup.position.copy(anchor);
+        bareSpringGroup.quaternion.setFromUnitVectors(_xAxis, dir.normalize());
+        bareSpring.scale.set(dist * bareIn, 1, 1);
+      }
+
+      // Silent Force Arrows
+      const slamArrowVis = smooth(time, 6.7, 7.1) * (1 - smooth(time, 11.8, 12.4));
+      slamPullArrow.visible = slamArrowVis > 0.02;
+      if (slamArrowVis > 0.02) {
+        const pulse = 0.88 + 0.16 * Math.sin(time * 8);
+        slamPullArrow.position.set(0.06, 2.00, 0.28);
+        slamPullArrow.rotation.y = Math.PI * 0.85;
+        slamPullArrow.scale.setScalar(pulse * slamArrowVis);
+      }
+
+      const resistVis = smooth(time, 22.8, 23.4) * (1 - smooth(time, 25.4, 25.9));
+      heavyResistArrow.visible = resistVis > 0.02;
+      if (heavyResistArrow.visible) {
+        heavyResistArrow.position.set(-0.08, 2.33, 0.16);
+        heavyResistArrow.rotation.y = Math.PI;
+        heavyResistArrow.scale.setScalar((0.88 + 0.14 * Math.sin(time * 10)) * resistVis);
+      }
+
+      // Reveal internal brass strike pocket cleanly ONLY during 46.8..48.7s latch macro
+      const showCut = time >= 46.8 && time <= 48.7;
+      if (doorFrame) doorFrame.visible = !showCut;
+      if (doorFrameCut) doorFrameCut.visible = showCut;
+
+      // Mist Slam Puff + Slam Flash on Stage 0 ONLY
+      slamDust.updateBurst(time, 8.90, 9.65, [0.42, 1.00, 0.05], { spread: 0.25, rise: 0.16, gravity: 0.0, grow: 1.4 });
+      if (time >= 10.90 && time < 11.65) {
+        slamDust.updateBurst(time, 10.90, 11.65, [0.42, 1.00, 0.05], { spread: 0.25, rise: 0.16, gravity: 0.0, grow: 1.4 });
+      }
+      const slamBurst = Math.max(
+        Math.exp(-Math.pow((time - 8.95) / 0.12, 2)),
+        Math.exp(-Math.pow((time - 10.95) / 0.12, 2))
+      );
+      slamFlash.material.opacity = slamBurst * 0.85;
+      slamFlash.scale.setScalar(0.18 + slamBurst * 0.20);
+
+      // EXACT 1:1 PINION & RACK KINEMATIC MESHING (R_p = 0.050m -> phi = -pistonSlide / 0.050!)
+      const pistonSlide = theta * 0.115;
+      pinionWrap.rotation.y = -pistonSlide / 0.050;
+      pistonWrap.position.x = pistonSlide;
+
+      const springStart = pistonSlide + 0.115;
+      const springLen = Math.max(0.06, 0.402 - springStart);
+      springCollarLeft.position.set(springStart, 0, 0);
+      internalSpring.position.set(springStart + 0.006, 0, 0);
+      internalSpring.scale.set(Math.max(0.04, springLen - 0.008), 1, 1);
+
+      const leftBound = -0.410;
+      const pistonLeft = pistonSlide - 0.238;
+      const leftLen = Math.max(0.02, pistonLeft - leftBound);
+      oilLeftMesh.scale.set(leftLen, 1, 1);
+      oilLeftMesh.position.set(leftBound + leftLen / 2, 0, 0);
+
+      const rightLen = Math.max(0.02, 0.408 - (pistonSlide + 0.110));
+      oilRightMesh.scale.set(rightLen, 1, 1);
+      oilRightMesh.position.set(pistonSlide + 0.110 + rightLen / 2, 0, 0);
+
+      // Exact 2-Link Closer Arm from pinion spindle (0, armY, +0.050) to doorLug
+      const localBX = _pDoorBracketWorld.x - closerOrigin.position.x;
+      const localBZ = _pDoorBracketWorld.z - closerOrigin.position.z;
+      const ik = solveArmIK(0.0, 0.050, localBX, localBZ, armL1, armL2);
+
+      _vDir.set(ik.ex - 0.0, 0, ik.ez - 0.050).normalize();
+      armSeg1.quaternion.setFromUnitVectors(_xAxis, _vDir);
+
+      armSeg2.position.set(ik.ex, armY, ik.ez);
+      _vDir.set(localBX - ik.ex, 0, localBZ - ik.ez).normalize();
+      armSeg2.quaternion.setFromUnitVectors(_xAxis, _vDir);
+
+      elbowPin.position.set(ik.ex, armY, ik.ez);
+      bracketPin.position.set(localBX, armY - 0.008, localBZ);
+
+      // Check-Valve Ball State & Seal Contact Cue
+      const dTheta = getDoorAngle(time + 0.04) - theta;
+      const isOpening = dTheta > 0.0002;
+      const isClosing = dTheta < -0.0002;
+      const valveOpen = isOpening && time >= 29.0 ? 1.0 : 0.0;
+      if (checkBall) {
+        checkBall.position.x = -0.228 - valveOpen * 0.032;
+      }
+      miniCheckSpring.scale.set(1.0 - valveOpen * 0.42, 1, 1);
+      const seatSealFlash = (isClosing && time >= 34.8 && time < 38.2) ? (0.45 + 0.35 * Math.sin(time * 12)) : 0.0;
+      seatSealRing.material.opacity = seatSealFlash;
+
+      // Hydraulic Circuit Chevrons (Bypass Open vs Blocked Reverse vs Upper Throttle Canal vs Endschlag Bridge)
+      oilChevrons.forEach((c) => {
+        const active = time >= 14.8 && (isClosing || isOpening);
+        if (!active) { c.m.visible = false; return; }
+
+        if (isOpening && time >= 29.0) {
+          // 4 cleanly spaced cyan bypass chevrons rushing right-to-left straight through the open check-valve bore!
+          if (c.idx >= 4) { c.m.visible = false; return; }
+          c.m.visible = true;
+          const u = (time * 1.15 + c.idx / 4) % 1;
+          const x = THREE.MathUtils.lerp(pistonSlide - 0.07, pistonSlide - 0.37, u);
+          const arcY = Math.sin(u * Math.PI) * 0.022;
+          c.m.position.set(x, arcY, 0.018);
+          c.m.rotation.set(0, Math.PI, 0);
+          c.m.scale.setScalar(0.84);
+          oilChevronMat.color.setHex(0x38bdf8);
+        } else if (isOpening && time < 28.5) {
+          // Stage 1 blocked heavy reverse flow
+          if (c.idx >= 6) { c.m.visible = false; return; }
+          c.m.visible = true;
+          const u = (time * 0.28 + c.idx / 6) % 1;
+          const x = THREE.MathUtils.lerp(0.32, -0.34, u);
+          c.m.position.set(x, 0.076, 0.018);
+          c.m.rotation.set(0, Math.PI, 0);
+          c.m.scale.setScalar(0.82);
+          oilChevronMat.color.setHex(0xf87171);
+        } else if (time >= 45.6 && time <= 47.8 && isClosing) {
+          // Endschlag bypass bridge: 5 crisp orange chevrons jumping around piston head via uncovered left endGroove!
+          if (c.idx >= 5) { c.m.visible = false; return; }
+          c.m.visible = true;
+          const u = (time * 1.25 + c.idx / 5) % 1;
+          const x = THREE.MathUtils.lerp(-0.35, -0.15, u);
+          const arcY = Math.sin(u * Math.PI) * 0.068;
+          c.m.position.set(x, arcY, 0.018);
+          c.m.rotation.set(0, 0, Math.cos(u * Math.PI) * 0.45);
+          c.m.scale.setScalar(0.95);
+          oilChevronMat.color.setHex(0xfb923c);
+        } else {
+          // Closing path: up left vertical port -> through upper throttleDuct past brass screw -> down right vertical port
+          c.m.visible = true;
+          const u = (time * 0.48 + c.phase) % 1;
+          if (u < 0.14) {
+            const s = u / 0.14;
+            c.m.position.set(-0.37, THREE.MathUtils.lerp(0.01, 0.076, s), 0.018);
+            c.m.rotation.set(0, 0, Math.PI / 2);
+          } else if (u < 0.86) {
+            const s = (u - 0.14) / 0.72;
+            c.m.position.set(THREE.MathUtils.lerp(-0.37, 0.35, s), 0.076, 0.018);
+            c.m.rotation.set(0, 0, 0);
+          } else {
+            const s = (u - 0.86) / 0.14;
+            c.m.position.set(0.35, THREE.MathUtils.lerp(0.076, 0.01, s), 0.018);
+            c.m.rotation.set(0, 0, -Math.PI / 2);
+          }
+          c.m.scale.setScalar(0.86);
+          oilChevronMat.color.setHex(0xfde047);
+        }
+      });
+
+      const heavyPush = isOpening && time >= 22.0 && time < 28.0;
+      oilLeftMat.color.setHex(heavyPush ? 0xef4444 : 0xf59e0b);
+      oilLeftMat.emissive.setHex(heavyPush ? 0xb91c1c : 0xb45309);
+      oilLeftMat.opacity = heavyPush ? 0.44 : 0.34;
+      const bypassOpen = isOpening && time >= 29.0;
+      ductOilRibbon.visible = time >= 14.5;
+      ductOilRibbon.material.color.setHex(heavyPush ? 0xef4444 : 0xf59e0b);
+      ductOilRibbon.material.opacity = bypassOpen ? 0.14 : (heavyPush ? 0.50 : 0.45);
+
+      if (closerCover) {
+        const covIn = smooth(time, 49.1, 50.1);
+        const solid = smooth(time, 50.2, 51.0);
+        closerCover.visible = covIn > 0.02;
+        coverMat.opacity = covIn * (0.28 + 0.72 * solid);
+        coverMat.depthWrite = solid > 0.85;
+        closerCover.position.z = (1 - covIn) * 0.16;
+      }
+    };
+  },
+});
+</script>
+</body>
+</html>

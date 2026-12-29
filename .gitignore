@@ -1,0 +1,16 @@
+# Local credentials and dependencies
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+# Generated local episode previews (durable review remains in VISUAL_SPEC.md)
+/episodes/*/test_hook.mp4
+/episodes/*/test_macro.mp4
+/episodes/*/video.mp4
+/episodes/*/verify_frames/
+/episodes/*/.review.json
+# Exported deliverables (keep local only, do not push large MP4 packs)
+/export/

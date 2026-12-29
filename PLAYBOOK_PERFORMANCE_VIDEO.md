@@ -1,0 +1,74 @@
+# Video Performance Playbook - Wissenssnack (historique : So funktioniert's)
+Version provisoire, 26 décembre 2026. À utiliser pour chaque nouveau brief, avec AGENTS.md et les règles existantes du studio. Ce document transforme les observations en pistes de production et tests, pas en recette de viralité. En cas de conflit, garder les règles existantes, l'exactitude et la sécurité.
+
+## 1. Diagnostic : ce que les données montrent
+Sources : chiffres observés par l'utilisateur le 26/12/2026 dans Facebook Creator Dashboard, Instagram Insights et YouTube Studio, fournis dans le brief (pas de nouvelle consultation des comptes). Les chiffres sont des instantanés : âges, durées et fenêtres diffèrent. Vues, viewers, engaged views et impressions ne sont pas interchangeables. Les compteurs IG peuvent inclure des vues Facebook cross-postées : ne pas les additionner ni les traiter comme audience IG indépendante. Ne pas sommer des posts apparemment dupliqués sans confirmer leur identité.
+- Facebook, 28/11–25/12 : 61 339 vues, 32 933 vues de 3 secondes, 120 vues de 1 minute, 99,8% venant de non-abonnés, 186 engagements et 6 partages. Une vue d'une minute ne définit pas un taux de rétention sans dénominateur éligible. Reels observés : pont 6,3K, eau en forêt 5,3K, piège à poissons 5,7K, thermos 1,6K, guirlande 46. Les âges ne sont pas harmonisés.
+- Instagram : piège à environ 17h : 7 313 vues affichées, 1 214 viewers, 14 interactions, 1 sauvegarde, aucun partage/commentaire/follow ; section Facebook 5 733 vues. Guirlande à environ un jour : 172 vues, 116 viewers, 1 like et aucun partage/sauvegarde/follow ; section Facebook 46 vues. Petit échantillon et recouvrement possible : la grille ne suffit pas pour comparer les audiences natives IG et FB.
+- YouTube Shorts, 28 jours : 13,7K vues, 6,3K engaged views, 42,2% stayed / 57,8% swiped, 95,5% du trafic du Shorts feed. Cela décrit la chaîne sur une fenêtre différente, pas la cause du résultat de chaque vidéo.
+- YouTube depuis publication : piège 45s ~1,2K vues, 53,8% stayed, +1 abonné ; le tableau de bord affichait 60,2% de durée moyenne visionnée, mais pas assez de données pour la courbe. Guirlande 68s : 575 vues, 52,6% stayed, durée moyenne 0:26 (carte rétention 0:27 / 40%), 7 likes, 0 partage.
+- Thermos 59s depuis publication : ~1,2K vues, 763 engaged views, 62,5% stayed / 37,5% swiped, durée moyenne 0:27, +3 abonnés, 8 likes et 1 partage, 97% Shorts feed. Courbe détaillée non fournie.
+- Lecture : piège et guirlande ont des stayed proches malgré l'écart de vues ; le hook seul ne prouve pas la cause. Thème, durée, âge, exposition et rétention ultérieure sont confondus. Le thermos a apporté plus d'abonnés dans cet instantané, sans preuve du mécanisme. Les écarts justifient des tests, pas une règle universelle.
+
+## 2. Hypothèses à tester, pas des faits
+La curiosité pour un problème familier, une promesse visible, la lisibilité du mécanisme, le rythme jusqu'au payoff et la pertinence pour chaque plateforme peuvent influencer l'attention ou la conversion. Tester séparément sujet, ouverture, rythme, durée, cover et CTA. Ne pas attribuer l'écart à un seul facteur avant comparaison.
+Données à recueillir : âge exact, source des vues et identité cross-post par publication ; portée/viewers natifs, courbes de rétention et vues éligibles FB/IG ; impressions et rétention YT ; partages, sauvegardes, follows et durée selon disponibilité. Comparer à 24h, 72h et 7j, jamais des fenêtres ou définitions différentes.
+
+## 3. Normes pour chaque nouveau brief
+1. Une question claire sur un besoin familier ; un hook visuel immédiat et honnête montre le besoin et la première tentative, sans promesse trompeuse. Ne jamais montrer/nommer le produit fini avant l'étape finale, conformément à AGENTS.md. Suivre la porte créative unique de SUJET_WORKFLOW.md : trois angles et hooks réellement différents, vérifier faits/faisabilité, puis sélectionner et justifier le plus clair et le plus original sans copier les concurrents.
+2. Expliquer le mécanisme exact par étapes causales visibles ; n'ajouter qu'une idée à la fois et garder les éléments précédents lisibles. Utiliser coupe, transparence, flèches ou contraste seulement quand cela clarifie. Vérifier les faits et sources.
+3. Storyboard horodaté : hook → besoin → tentative/limite → amélioration → fonctionnement → payoff concret. Chaque plan doit faire progresser la compréhension ; retirer les pauses ou répétitions inutiles. Adapter durée et rythme au sujet et aux données, sans chiffre magique.
+4. Animation éducative verticale 9:16 ; narration allemande naturelle synchronisée à l'action, sous-titres contrastés et lisibles dans les zones sûres, compréhension même sans son. Voix claire, niveaux maîtrisés et musique non dominante.
+5. Titre et cover fidèles à l'explication ; payoff qui répond à la question ; CTA pertinent et non intrusif. Décliner le cadrage et les textes pour FB, IG et YT sans altérer les faits. Respecter les contraintes techniques du studio.
+
+## 4. Workflow et checklist avant export
+Brief (question, public, source, hypothèse) → script et storyboard horodaté → animation et voix → relecture factuelle → QA mobile avec et sans son → exports et déclinaisons. Rien n'est publié automatiquement.
+[ ] Hook compris immédiatement et fidèle ; promesse tenue. [ ] Mécanisme et faits vérifiés. [ ] Progression et payoff lisibles, pas de temps mort gratuit. [ ] Narration allemande naturelle, synchronisée et sans erreurs. [ ] Sous-titres contrastés, assez grands et hors des zones de boutons.
+[ ] Son sans saturation, image et mouvement lisibles sur téléphone. [ ] Test silencieux réussi. [ ] Titre/cover/description fidèles, CTA approprié. [ ] Export vérifié : format, cadrage, durée, synchronisation, début et fin, absence de défauts. Noter toute exception et corriger avant livraison.
+## 5. Scorecard par vidéo et plateforme
+Pour chaque publication, enregistrer : titre/URL/ID, sujet, version, durée, date et heure, plateforme, statut cross-post et âge au relevé. Relever à 24h, 72h puis 7j quand disponible : vues, portée ou spectateurs uniques, source de trafic, temps moyen et % moyen vu, courbe de rétention, stayed/swiped (YT), likes, commentaires, partages, sauvegardes et abonnés gagnés. Noter les dénominateurs et métriques indisponibles plutôt que les inventer.
+Comparer à âge égal, par plateforme et format, à la médiane récente comparable. Ne pas additionner les compteurs qui se chevauchent ni mélanger les définitions. Diagnostic : faible exposition avec bon maintien -> étudier sujet/distribution ; forte exposition mais chute initiale -> tester ouverture ; chute au milieu -> revoir clarté/rythme ; bonne rétention mais peu de follows/partages -> tester valeur de série et CTA. Ce sont des pistes, pas des causes établies.
+
+## 6. Plan de tests et amélioration continue
+Pendant les prochaines publications, garder un journal : hypothèse, variable, variantes, métrique principale, fenêtre, contexte et résultat. Tester une variable à la fois sur sujets et durées aussi comparables que possible : A/B ouverture (question vs démonstration), rythme du milieu, puis titre/cover ou CTA. Si une plateforme ne propose pas de test aléatoire, alterner les variantes sur plusieurs vidéos et traiter les résultats comme exploratoires ; ne pas republier automatiquement des doublons.
+Avant chaque test, choisir la fenêtre et une amélioration minimale utile, par exemple +5 points de stayed sur YT pour le test d'ouverture, sans dégrader la rétention ni la fidélité. Cible de travail, pas seuil universel. Revoir après au moins 3 vidéos par variante si possible ; faible volume ou effet incohérent = inconclusif, continuer le test. Toutes les 2 à 4 semaines, conserver ce qui se répète, documenter les contre-exemples et réviser ces normes avec date et données. Ne pas sacrifier la précision pour les vues.
+
+## 7. Complément de diagnostic et suivi réutilisable (26/12/2026)
+
+| Sujet | FB Reels (vues affichées) | Grille IG (vues affichées) |
+|---|---:|---:|
+| Piège | ~5 700 | 7 298 |
+| Thermos | ~1 600 | 2 828 |
+| Pont | ~6 300 | 1 288 |
+| Grill neige | ~1 100 | 1 313 |
+| Abri froid | ~1 100 | 626 |
+| Guirlande | 46 | 172 |
+| Eau forêt | ~5 300 | 270 |
+| Pyramide | 211 | 139 |
+
+**Faits :** FB pont et eau forêt figurent parmi les plus forts dans cet échantillon, mais pas sur grille IG. Piège et thermos sont forts sur la grille IG affichée. Les valeurs cross-postées ne donnent pas des audiences natives indépendantes. Sur FB 28j, le ratio brut 32 933 / 61 339 ≈ 53,7 % et 186 / 61 339 ≈ 0,30 % décrivent deux rapports agrégés de compteurs, pas des conversions individuelles. Les 120 réactions, zéro commentaire et six partages indiquent peu d'actions sociales observées face au volume de vues ; 120 vues 1 minute ne se divisent pas par toutes les vues pour obtenir une rétention fiable (éligibilité inconnue). Fish IG : 100 % non-abonnés, section FB 10 réactions. Les 7 313 vues et 1 214 viewers peuvent avoir des périmètres différents : ne pas conclure à six relectures par personne. Guirlande IG : 67 s et faible volume.
+
+**YT :** dernière carte piège 1,3k, 1/10 à 17h23 et 9 likes ; autre snapshot depuis publication ~1,2k, 45 s, 53,8 % stayed / 46,2 % swiped, 60,2 % moyen vu, +1 abonné, 97 % feed, courbe insuffisante. Guirlande 68 s, 575 vues, 320 engaged views, 52,6 % stayed / 47,4 % swiped, 26–27 s (carte ≈40 %), 7 likes, 0 partage. L'écart de stayed n'est que de 1,2 point : l'angle du hook seul n'explique pas les vues. Pour thermos, le stayed plus élevé et +3 abonnés sont intéressants, mais ne prouvent pas que le thème ou la durée est la cause. Moyennes en secondes et pourcentages peuvent diverger selon rapport et fenêtre. Sur 28 jours, 3,4 % recherche, chaîne 9 abonnés (+5). Les 6,3k engaged views et 42,2 % stayed ont des dénominateurs différents, ne pas les assimiler.
+
+**Hypothèses à tester :** (H1) ouvrir sur une action concrète plutôt qu'une formulation abstraite, à durée/sujet proches, peut améliorer stayed sans dégrader le payoff ; (H2) réduire une répétition au milieu sans supprimer un cycle causal peut améliorer % moyen vu et seconds moyens ; (H3) une question utile au quotidien peut favoriser partages/saves/follows ; (H4) la pertinence du sujet ou de la présentation peut varier selon plateforme. Le contraste pont/eau IG-FB invite à vérifier âge, exposition, origine et cross-post avant d'adapter l'emballage. Les vidéos courtes ne gagnent pas automatiquement. 48–60 s reste le point de départ studio, adapter uniquement par nécessité pédagogique et documenter la variante.
+
+**Scorecard à copier dans un journal de suivi** (une ligne par ID de publication, plateforme, âge exact et fenêtre ; `N/D` si non affichée, jamais zéro par défaut) :
+
+| Plateforme | À chaque relevé 24h / 72h / 7j | KPI de comparaison |
+|---|---|---|
+| FB | Vues, portée, 3s, 1 min sur vidéos éligibles seulement, temps moyen, sources, % non-abonnés, réactions, commentaires, partages, follows | Vues/portée et 3s selon définition, rétention comparable et partages/portée si disponible |
+| IG | Vues natives/ventilées si disponibles, accounts reached/viewers, temps moyen, rétention, source FB séparée, non-followers, likes, commentaires, saves, shares, follows | Maintien et saves/shares/follows par portée native comparable, jamais grille seule |
+| YT | Vues, engaged views, shown in feed si disponible, stayed/swiped, AVD secondes, APV %, rétention, feed/recherche, likes, partages et abonnés gagnés | Stayed = entrée, APV/AVD = maintien (à durée proche), abonnés et partages = valeur ; pas de somme entre métriques |
+
+En-tête journal : `date/relevé | ID/slug/version | plateforme | âge exact | durée | thème/format | cross-post | métriques et périmètre | baseline médiane (N) | hypothèse/variante | décision/limites`. Baseline : médiane des dernières vidéos de la même plateforme, âge ± comparable, définition stable, classe de durée et sujet/format proches ; noter N et dispersion, démarrer avec 5–10 épisodes quand disponibles. Les instantanés ci-dessus ne sont pas cette baseline. Ne pas conclure avec un seul Reel. Garder les données brutes séparées, fixer KPI primaire et garde-fous (exactitude, qualité, rétention et conversion) avant test, consigner une seule variable, puis garder / itérer / inconclusif. L'agent lit ce playbook à chaque `SUJET:` via SUJET_WORKFLOW.md ; suivi manuel ou avec accès explicitement autorisé, aucune publication automatique.
+
+## 8. Identite et hypothese de conversion (27/12/2026)
+
+Le proprietaire a retenu Wissenssnack, un rendez-vous de culture generale en allemand DACH, avec un embleme cerveau-burger noir, rouge, or et la promesse « Jeden Tag ein Snack fürs Hirn. ». Lire branding/wissenssnack/BRAND_GUIDE.md et brand.json. Pour les nouveaux episodes, garder la mise en scene causale et ajouter la signature « Dein Wissenssnack für heute: » sur le premier geste visible, puis un CTA de benefice adapte a la plateforme, sans intro statique. La serie promet du savoir utile, pas une suite de faits aleatoires. La cadence quotidienne n'est annoncee que si elle est soutenable.
+
+Hypothese H5 (a tester) : l'identite reconnaissable et la promesse recurrente pourraient augmenter les abonnes/follows a exposition comparable. Suivre les 10-12 premieres videos apres rollout autorise, a 24h/72h/7j, avec les denominateurs de la section 5, y compris abonnes pour 1 000 engaged views YT (ou vues en indiquant la definition) et follows par 1 000 comptes atteints IG (non-followers natifs si disponible). Garde-fous : exactitude, maintien et qualite visuelle. Le changement global de marque est une intervention a variables multiples : un simple avant/apres ne demontre pas d'effet causal de la palette ou du logo. Les essais de CTA ulterieurs isolent une seule variable. Conserver intactes les mesures historiques sous l'ancien nom. Aucun renommage de compte, televersement ou publication automatique.
+
+
+## 9. Point de depart du suivi Wissenssnack (28/12/2026)
+
+Le proprietaire signale le changement effectif de nom, identite des canaux et pipeline de creation le soir du 27/12/2026. Point zero declare (pas de verification des comptes dans cette session). Le 04/01/2027, premier diagnostic provisoire : comparer 5 a 10 anciennes videos aux nouvelles par plateforme, age de publication et duree comparables; 24h/72h/7j, retenir comme KPI primaire les abonnes/follows par 1 000 engaged views (YT) ou comptes atteints (IG/FB/TikTok si disponible), avec maintien et partages/saves en garde-fous. Ne pas assimiler les vues natives et cross-postees, ne pas inventer les valeurs absentes ni attribuer un effet causal au logo seul. Les videos de la derniere semaine dont les fenetres sont inachevees seront revues a maturite. Rappel programme pour le 04/01/2027; captures/exports des tableaux de bord a fournir si acces absent. Aucun changement de compte, aucune publication.

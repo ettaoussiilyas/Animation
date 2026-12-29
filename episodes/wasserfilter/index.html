@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Outdoor-Wasserfilter V2 — Build From Zero</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0c1f17; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem, createWaterNormalTexture, createPouringStream } from '/factory/render/threejs/kit/environments/index.js';
+import { placeOnSurface, findOverlaps } from '/factory/render/threejs/kit/physics/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+function pulse(t, a, b) {
+  const m = (a + b) * 0.5;
+  return t < m ? smooth(t, a, m) : 1 - smooth(t, m, b);
+}
+
+async function loadPBR(loader, folder, base, rx = 2, ry = 2) {
+  const load = (suffix, srgb) => new Promise((res, rej) => {
+    loader.load(`/assets/textures/${folder}/${base}_${suffix}_1k.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      res(tex);
+    }, undefined, rej);
+  });
+  const [map, normalMap, roughnessMap] = await Promise.all([
+    load('diffuse', true),
+    load('nor_gl', false),
+    load('rough', false),
+  ]);
+  return { map, normalMap, roughnessMap };
+}
+
+function applyPBRToNames(root, nameMatch, pbr, extra = {}) {
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (!nameMatch(obj.name || '')) return;
+    obj.material = new THREE.MeshStandardMaterial({
+      color: extra.tint ?? 0xffffff,
+      map: pbr.map,
+      normalMap: pbr.normalMap,
+      roughnessMap: pbr.roughnessMap,
+      metalness: extra.metalness ?? 0.04,
+      roughness: extra.roughness ?? 0.78,
+    });
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+  });
+}
+
+/** Build a packed cluster of real varied irregular 3D pebbles or jagged charcoal chunks (NEVER a solid cylinder!). */
+function createGranularLayer({
+  count,
+  yMin,
+  yMax,
+  radiusMax,
+  baseRadius,
+  detail,
+  colors,
+  pbr = null,
+  roughness = 0.85,
+  squashY = [0.65, 1.05],
+}) {
+  const group = new THREE.Group();
+  const baseGeo = new THREE.IcosahedronGeometry(baseRadius, detail);
+  const mats = colors.map((col) => new THREE.MeshStandardMaterial({
+    color: col,
+    map: pbr?.map ?? null,
+    normalMap: pbr?.normalMap ?? null,
+    roughnessMap: pbr?.roughnessMap ?? null,
+    roughness,
+    metalness: 0.04,
+  }));
+
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    // Deterministic phyllotaxis packing inside cylindrical bottle radius
+    const layerIdx = Math.floor(i / 22);
+    const layerCount = Math.max(1, Math.ceil(count / 22));
+    const frac = (i % 22) / 22;
+    const r = (0.15 + 0.82 * Math.sqrt(frac)) * radiusMax;
+    const theta = i * 2.39996;
+    const px = Math.cos(theta) * r;
+    const pz = Math.sin(theta) * r;
+    const targetY = THREE.MathUtils.lerp(yMin, yMax, (layerIdx + ((i * 37) % 10) / 14) / Math.max(1, layerCount));
+
+    const mesh = new THREE.Mesh(baseGeo, mats[i % mats.length]);
+    const sx = 0.78 + ((i * 19) % 100) / 220;
+    const sy = squashY[0] + ((i * 43) % 100) / 100 * (squashY[1] - squashY[0]);
+    const sz = 0.78 + ((i * 31) % 100) / 220;
+    mesh.scale.set(sx, sy, sz);
+    mesh.rotation.set(((i * 53) % 360) * 0.017, ((i * 89) % 360) * 0.017, ((i * 29) % 360) * 0.017);
+    mesh.position.set(px, targetY, pz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    items.push({ mesh, targetY, delay: (i / count) * 0.65 });
+  }
+  return { group, items };
+}
+
+createScene({
+  exposure: 0.94,
+  background: 0x3b82c4,
+  fov: 38,
+  light: createCinematicOutdoorLighting,
+  hdri: '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
+  envIntensity: 0.40,
+  hdriBackground: true,
+  postprocessing: { bloom: { strength: 0.14, radius: 0.25, threshold: 1.35 } },
+  build: async ({ scene, camera, parts, sequence }) => {
+    scene.backgroundRotation.y = 1.2;
+    const texLoader = new THREE.TextureLoader();
+
+    const [forestPBR, pebblesPBR, sandPBR, charcoalPBR] = await Promise.all([
+      loadPBR(texLoader, 'forest_ground_04', 'forest_ground_04', 9, 9),
+      loadPBR(texLoader, 'clean_pebbles', 'clean_pebbles', 1.2, 1.2),
+      loadPBR(texLoader, 'coast_sand_01', 'coast_sand_01', 2.0, 2.0),
+      loadPBR(texLoader, 'burned_ground_01', 'burned_ground_01', 1.4, 1.4),
+    ]);
+    const streamNormal = createWaterNormalTexture(12, 4);
+
+    const [
+      bottleRes,
+      clothRes,
+      sandBedRes,
+      kettleStandRes,
+      stumpRes,
+      glassRes,
+      kettleRes,
+      campfireRes,
+      pineRes,
+      boulderRes,
+      fernRes,
+    ] = await Promise.all([
+      loadModel('./models/filter_bottle.glb', { center: false, groundY: null }),
+      loadModel('./models/cloth_plug.glb', { center: false, groundY: null }),
+      loadModel('./models/sand_bed.glb', { center: false, groundY: null }),
+      loadModel('./models/kettle_stand.glb', { center: false, groundY: null }),
+      loadModel('/assets/models/oak_stump/oak_stump.glb', { targetWidth: 1.35, groundY: 0 }),
+      loadModel('/assets/models/clear_drinking_glass/clear_drinking_glass.glb', { targetHeight: 0.30, groundY: 0 }),
+      loadModel('/assets/models/camping_kettle/camping_kettle.glb', { targetHeight: 0.36, groundY: 0 }),
+      loadModel('/assets/models/burning_campfire/burning_campfire.glb', { targetWidth: 0.85, groundY: 0 }),
+      loadModel('/assets/models/pine_tree/pine_tree.glb', { targetHeight: 5.0, groundY: 0 }),
+      loadModel('/assets/models/mossy_boulder/mossy_boulder.glb', { targetWidth: 1.05, groundY: 0 }),
+      loadModel('/assets/models/fern_bush/fern_bush.glb', { targetHeight: 0.72, groundY: 0 }),
+    ]);
+
+    applyPBRToNames(sandBedRes.group, (n) => n.includes('fine_sand'), sandPBR, { tint: 0xe6cb9c, roughness: 0.88 });
+    bottleRes.group.traverse((o) => {
+      if (o.isMesh && o.name.includes('bottle_wall')) {
+        o.material = new THREE.MeshPhysicalMaterial({
+          color: 0xbfe8ff,
+          transparent: true,
+          opacity: 0.34,
+          roughness: 0.07,
+          metalness: 0.06,
+          depthWrite: false,
+        });
+      }
+    });
+    glassRes.group.traverse((o) => {
+      if (o.isMesh && o.material) {
+        o.material = new THREE.MeshPhysicalMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.42,
+          roughness: 0.05,
+          metalness: 0.05,
+          depthWrite: false,
+        });
+      }
+    });
+
+    // Rich Forest Clearing & Stream
+    const forestGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 36),
+      new THREE.MeshStandardMaterial({
+        map: forestPBR.map,
+        normalMap: forestPBR.normalMap,
+        roughnessMap: forestPBR.roughnessMap,
+        color: 0xbab194,
+        roughness: 0.90,
+        metalness: 0.02,
+      }),
+    );
+    forestGround.rotation.x = -Math.PI / 2;
+    forestGround.receiveShadow = true;
+    scene.add(forestGround);
+
+    const streamMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(32, 3.6, 48, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0x38574e,
+        normalMap: streamNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        roughness: 0.14,
+        metalness: 0.22,
+      }),
+    );
+    streamMesh.rotation.x = -Math.PI / 2;
+    streamMesh.position.set(0, 0.015, -3.1);
+    streamMesh.receiveShadow = true;
+    scene.add(streamMesh);
+
+    // Dense Pine Trees on BOTH left and right sides so horizon is rich everywhere
+    const pineCoords = [
+      [-2.8, -5.2, 1.0], [1.65, -4.1, 0.95], [2.4, -4.8, 1.05], [0.9, -6.4, 1.15],
+      [-0.4, -7.2, 1.25], [-4.4, -3.8, 0.95], [3.8, -3.8, 1.0], [3.2, -5.9, 1.2],
+    ];
+    pineCoords.forEach(([x, z, sc], idx) => {
+      const p = pineRes.group.clone();
+      p.scale.setScalar(sc);
+      p.rotation.y = idx * 1.3;
+      placeOnSurface(p, forestGround, x, z, { alignSlope: false });
+      scene.add(p);
+    });
+
+    // Dark weathered granite river boulders (eliminates bright snowy look!)
+    const boulderCoords = [[-1.95, -2.0, 0.85], [2.35, -2.2, 0.95], [-2.7, -3.1, 1.15], [3.1, -3.0, 1.0]];
+    boulderCoords.forEach(([x, z, sc], idx) => {
+      const b = boulderRes.group.clone();
+      b.traverse((o) => {
+        if (o.isMesh && o.material) {
+          o.material = o.material.clone();
+          o.material.color.setHex(0x46433c);
+          o.material.roughness = 0.92;
+        }
+      });
+      b.scale.setScalar(sc);
+      b.rotation.y = idx * 0.9;
+      placeOnSurface(b, forestGround, x, z, { alignSlope: false });
+      scene.add(b);
+    });
+
+    const fernCoords = [[-1.2, -1.2], [1.45, -1.3], [-1.85, -0.4], [2.25, -0.6], [1.9, -3.4]];
+    fernCoords.forEach(([x, z], idx) => {
+      const f = fernRes.group.clone();
+      f.rotation.y = idx * 1.1;
+      placeOnSurface(f, forestGround, x, z, { alignSlope: false, yOffset: -0.24 });
+      scene.add(f);
+    });
+
+    // Oak Tree Stump Workbench
+    const stumpGroup = stumpRes.group;
+    placeOnSurface(stumpGroup, forestGround, 0.0, 0.0, { alignSlope: false });
+    scene.add(stumpGroup);
+
+    const filterStation = new THREE.Group();
+    scene.add(filterStation);
+    placeOnSurface(filterStation, stumpGroup, 0.0, 0.0, { alignSlope: false });
+    const stumpTopY = filterStation.position.y;
+
+    // Movable Clear Glass Assembly (under bottle neck during filtration, glides cleanly forward-right for campfire kettle pour!)
+    const glassAnchor = new THREE.Group();
+    filterStation.add(glassAnchor);
+    glassAnchor.add(glassRes.group);
+
+    const glassWaterMat = new THREE.MeshPhysicalMaterial({
+      color: 0x6b4423,
+      roughness: 0.10,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const glassWaterGeo = new THREE.CylinderGeometry(0.088, 0.072, 0.22, 24);
+    glassWaterGeo.translate(0, 0.11, 0);
+    const glassWater = new THREE.Mesh(glassWaterGeo, glassWaterMat);
+    glassWater.position.set(0, 0.025, 0);
+    glassWater.scale.y = 0.05;
+    glassAnchor.add(glassWater);
+
+    // FirstTest: Tripod + Cutaway Bottle + Cotton Cloth
+    filterStation.add(bottleRes.group, clothRes.group);
+
+    // Pouring Mud Kettle + Exact Local Spout Marker ('YXZ' so Y aims toward bottle & +X dips spout down!)
+    const mudKettle = kettleRes.group.clone();
+    mudKettle.rotation.order = 'YXZ';
+    mudKettle.rotation.y = Math.PI / 2;
+    placeOnSurface(mudKettle, forestGround, -0.78, 0.25, { alignSlope: false, yaw: Math.PI / 2 });
+    scene.add(mudKettle);
+
+    const mudSpoutMarker = new THREE.Object3D();
+    mudSpoutMarker.position.set(0.0, 0.155, 0.172);
+    mudKettle.add(mudSpoutMarker);
+
+    const mudSpoutDirMarker = new THREE.Object3D();
+    mudSpoutDirMarker.position.set(0.0, 0.21, 0.30);
+    mudKettle.add(mudSpoutDirMarker);
+
+    // Real curved parabolic pouring streams (ZERO broomstick cylinders!)
+    const mudPour = createPouringStream({ color: 0x6b4423, radius: 0.017, opacity: 0.86, dropletCount: 14 });
+    scene.add(mudPour.group);
+
+    const neckDrip = createPouringStream({ color: 0x6b4423, radius: 0.012, opacity: 0.86, dropletCount: 10 });
+    scene.add(neckDrip.group);
+
+    // Step 1 (feinsand): Organic Poured Sand Mound (LatheGeometry with seamless cylindrical UVs — zero UV seam!)
+    const sandNode = new THREE.Group();
+    filterStation.add(sandNode);
+    const sandProfile = [
+      new THREE.Vector2(0.0, 0.50),
+      new THREE.Vector2(0.198, 0.50),
+      new THREE.Vector2(0.200, 0.65),
+      new THREE.Vector2(0.150, 0.688),
+      new THREE.Vector2(0.0, 0.705),
+    ];
+    const sandChild = new THREE.Mesh(
+      new THREE.LatheGeometry(sandProfile, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0xe6cb9c,
+        map: sandPBR.map,
+        normalMap: sandPBR.normalMap,
+        roughnessMap: sandPBR.roughnessMap,
+        roughness: 0.88,
+        metalness: 0.02,
+      }),
+    );
+    sandChild.castShadow = true;
+    sandChild.receiveShadow = true;
+    sandNode.add(sandChild);
+
+    const sandPourParticles = createParticleSystem(42, { color: 0xd9b36c, size: 0.012, opacity: 0.90, style: 'mesh' });
+    sandNode.add(sandPourParticles.group);
+
+    // Visible mud particles trapped visibly across the top of the poured sand mound!
+    const mudSpecksGroup = new THREE.Group();
+    const speckMat = new THREE.MeshStandardMaterial({ color: 0x4a280e, roughness: 0.92 });
+    for (let i = 0; i < 18; i++) {
+      const sp = new THREE.Mesh(new THREE.DodecahedronGeometry(0.012, 0), speckMat);
+      const a = (i * 0.42) - 1.1;
+      const r = 0.04 + (i % 4) * 0.036;
+      sp.position.set(Math.sin(a) * r, 0.692 + (1 - r / 0.2) * 0.015, Math.cos(a) * r);
+      mudSpecksGroup.add(sp);
+    }
+    mudSpecksGroup.visible = false;
+    sandNode.add(mudSpecksGroup);
+
+    parts.feinsand = { node: sandNode, from: [0, 0.75, 0], turn: 0.0 };
+
+    // Step 2 (holzkohle): 70 Real Irregular Jagged 3D Charcoal Chunks (NO hockey puck!)
+    const charcoalNode = new THREE.Group();
+    filterStation.add(charcoalNode);
+    const charcoalBed = createGranularLayer({
+      count: 72,
+      yMin: 0.685,
+      yMax: 0.835,
+      radiusMax: 0.178,
+      baseRadius: 0.032,
+      detail: 0,
+      colors: [0x1c1e22, 0x24262b, 0x16181c],
+      pbr: charcoalPBR,
+      roughness: 0.90,
+      squashY: [0.55, 0.95],
+    });
+    charcoalNode.add(charcoalBed.group);
+
+    // Subtle dust swirl particles inside water when pouring onto unshielded charcoal (32.8..35.9s!)
+    const swirlParticles = createParticleSystem(30, { color: 0x2b2d33, size: 0.013, opacity: 0.78, style: 'mesh' });
+    charcoalNode.add(swirlParticles.group);
+
+    parts.holzkohle = { node: charcoalNode, from: [0, 0.65, 0], turn: 0.0 };
+
+    // Step 3 (flusskies): 88 Real Individual Rounded River Pebbles nestled directly onto charcoal (yMin 0.805)
+    const kiesNode = new THREE.Group();
+    filterStation.add(kiesNode);
+    const gravelBed = createGranularLayer({
+      count: 88,
+      yMin: 0.805,
+      yMax: 1.005,
+      radiusMax: 0.172,
+      baseRadius: 0.036,
+      detail: 1,
+      colors: [0x78716c, 0x57534e, 0xa8a29e, 0x8c7a6b, 0x64748b],
+      pbr: pebblesPBR,
+      roughness: 0.80,
+      squashY: [0.58, 0.82],
+    });
+    kiesNode.add(gravelBed.group);
+
+    parts.flusskies = { node: kiesNode, from: [0, 0.65, 0], turn: 0.0 };
+
+    // Microscopic germ warning specks inside cold filtered glass (42.5..46.6s)
+    const germGroup = new THREE.Group();
+    const germMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.75, roughness: 0.3 });
+    for (let i = 0; i < 14; i++) {
+      const gm = new THREE.Mesh(new THREE.SphereGeometry(0.010, 8, 8), germMat);
+      const a = i * 1.1;
+      gm.position.set(Math.cos(a) * 0.045, 0.06 + (i % 5) * 0.032, Math.sin(a) * 0.045);
+      germGroup.add(gm);
+    }
+    germGroup.visible = false;
+    glassAnchor.add(germGroup);
+
+    // Campfire (right of stump: x = +1.08, z = -0.15)
+    const campfire = campfireRes.group;
+    placeOnSurface(campfire, forestGround, 1.08, -0.15, { alignSlope: false });
+    scene.add(campfire);
+    const fireGlow = new THREE.PointLight(0xff7a1a, 1.8, 3.2);
+    fireGlow.position.set(1.08, 0.35, -0.15);
+    scene.add(fireGlow);
+
+    // Step 4 (abkochen): Iron Fire Grate + Boiling Kettle -> Pours Pure Drinking Water directly from spout into Gliding Glass!
+    const abkochenNode = new THREE.Group();
+    scene.add(abkochenNode);
+
+    const grateGroup = kettleStandRes.group;
+    placeOnSurface(grateGroup, forestGround, 1.08, -0.15, { alignSlope: false });
+    abkochenNode.add(grateGroup);
+
+    const boilKettle = kettleRes.group.clone();
+    boilKettle.rotation.order = 'YXZ';
+    boilKettle.position.set(1.08, 0.24, -0.15);
+    abkochenNode.add(boilKettle);
+
+    const boilSpoutMarker = new THREE.Object3D();
+    boilSpoutMarker.position.set(0.0, 0.155, 0.172);
+    boilKettle.add(boilSpoutMarker);
+
+    const boilSpoutDirMarker = new THREE.Object3D();
+    boilSpoutDirMarker.position.set(0.0, 0.21, 0.30);
+    boilKettle.add(boilSpoutDirMarker);
+
+    // Pure boiling water parabolic arc locked to boilKettle's live world spout!
+    const purePour = createPouringStream({ color: 0xa5f3fc, radius: 0.014, opacity: 0.82, dropletCount: 12 });
+    abkochenNode.add(purePour.group);
+
+    parts.abkochen = { node: abkochenNode, from: [0, 0.95, 0], turn: 0.0 };
+
+    // Soft Mist Sprites for campfire smoke & kettle boiling steam
+    const fireSmoke = createParticleSystem(28, { color: 0xe2e8f0, size: 0.10, opacity: 0.32, style: 'mist' });
+    const kettleSteam = createParticleSystem(36, { color: 0xf8fafc, size: 0.11, opacity: 0.65, style: 'mist' });
+    scene.add(fireSmoke.group, kettleSteam.group);
+
+    // Static overlap assertion
+    const hits = findOverlaps({ stump: stumpGroup, campfire, glass: glassAnchor }, 0.04);
+    if (hits.length) console.warn('Detected overlaps:', JSON.stringify(hits));
+    else console.log('Overlap check clean: 0 collisions across nature props & filter station');
+
+    // Hero Framing Sequence synced cleanly to 57.40s 4-step script (mudKettle always 100% visible inside frame during pours!)
+    const camMove = sequence([
+      // Opening clearing shot
+      { t: 0.0, hold: 4.5, pos: [1.35, stumpTopY + 1.05, 2.85], lookAt: [0.0, stumpTopY + 0.56, 0.0] },
+      // FirstTest pour: wide enough so full pouring mudKettle + bottle + murky glass all show together!
+      { t: 6.2, hold: 5.5, pos: [0.95, stumpTopY + 1.02, 2.75], lookAt: [-0.08, stumpTopY + 0.68, 0.0] },
+      // Step 1 (feinsand): sand grains pour into bottle -> macro on trapped mud specks & pale yellow glass!
+      { t: 13.4, hold: 2.2, pos: [0.85, stumpTopY + 0.88, 2.40], lookAt: [-0.05, stumpTopY + 0.62, 0.0] },
+      { t: 17.2, hold: 4.4, pos: [0.45, stumpTopY + 0.62, 1.55], lookAt: [0.0, stumpTopY + 0.50, 0.0] },
+      // Step 2 (holzkohle): jagged black charcoal chunks drop onto sand -> clear water -> swirl agitation!
+      { t: 22.8, hold: 2.8, pos: [0.88, stumpTopY + 0.88, 2.25], lookAt: [0.0, stumpTopY + 0.65, 0.0] },
+      { t: 27.5, hold: 4.2, pos: [0.28, stumpTopY + 0.68, 1.48], lookAt: [0.0, stumpTopY + 0.58, 0.0] },
+      { t: 32.6, hold: 2.6, pos: [0.75, stumpTopY + 0.92, 2.25], lookAt: [-0.04, stumpTopY + 0.72, 0.0] },
+      // Step 3 (flusskies): individual river pebbles drop onto charcoal -> calm layered flow -> red germ zoom!
+      { t: 36.2, hold: 2.8, pos: [0.82, stumpTopY + 0.98, 2.15], lookAt: [0.0, stumpTopY + 0.76, 0.0] },
+      { t: 39.2, hold: 3.0, pos: [0.85, stumpTopY + 0.82, 2.05], lookAt: [0.0, stumpTopY + 0.58, 0.0] },
+      { t: 42.6, hold: 2.8, pos: [0.42, stumpTopY + 0.28, 1.15], lookAt: [0.0, stumpTopY + 0.16, 0.0] },
+      // Step 4 (abkochen): grate + kettle over campfire boil -> pure water pour straight into forward-slid glass!
+      { t: 46.2, hold: 2.4, pos: [1.32, 0.72, 1.85], lookAt: [1.05, 0.36, -0.15] },
+      { t: 48.8, hold: 2.0, pos: [0.95, stumpTopY + 0.55, 1.95], lookAt: [0.52, stumpTopY + 0.26, 0.28] },
+      // Grand Reveal & Return framing BOTH complete bottle filter, pure glass on stump, AND cozy campfire!
+      { t: 51.6, hold: 1.8, pos: [1.45, stumpTopY + 0.96, 3.15], lookAt: [0.35, stumpTopY + 0.42, 0.0] },
+      { t: 54.8, hold: 2.6, pos: [1.35, stumpTopY + 1.05, 2.85], lookAt: [0.15, stumpTopY + 0.52, 0.0] },
+    ]);
+
+    return (time) => {
+      camMove(time);
+
+      streamNormal.offset.x = -time * 0.06;
+      streamNormal.offset.y = time * 0.02;
+      fireGlow.intensity = 1.65 + Math.sin(time * 14.0) * 0.35;
+
+      fireSmoke.group.visible = true;
+      fireSmoke.group.children.forEach((m, i) => {
+        const phase = ((time * 0.45 + i * 0.07) % 1);
+        m.visible = true;
+        m.position.set(1.08 + Math.sin(time * 1.4 + i) * 0.06, 0.24 + phase * 0.95, -0.15 + Math.cos(i) * 0.05);
+        m.scale.setScalar(0.16 + 0.28 * phase);
+        m.material.opacity = 0.28 * (1 - phase);
+      });
+
+      // Reusable world-space vectors for exact spout-locked liquid arcs
+      const _s0 = new THREE.Vector3();
+      const _s1 = new THREE.Vector3();
+      const _dir = new THREE.Vector3();
+      const _end = new THREE.Vector3();
+
+      // Mud Kettle pours during 4 tests: FirstTest (6.0-12.5), Sand (15.5-19.5), Charcoal (27.5-34.8), Gravel (38.8-42.6)
+      const pourLift =
+        smooth(time, 5.2, 6.2) * (1 - smooth(time, 12.2, 13.1)) +
+        smooth(time, 14.8, 15.6) * (1 - smooth(time, 19.2, 20.0)) +
+        smooth(time, 26.8, 27.6) * (1 - smooth(time, 34.8, 35.6)) +
+        smooth(time, 38.2, 39.0) * (1 - smooth(time, 42.2, 43.0));
+      const pourActive =
+        pulse(time, 6.0, 12.5) +
+        pulse(time, 15.5, 19.5) +
+        pulse(time, 27.5, 35.2) +
+        pulse(time, 38.8, 42.5);
+      mudKettle.position.set(
+        THREE.MathUtils.lerp(-0.78, -0.32, pourLift),
+        THREE.MathUtils.lerp(0.0, stumpTopY + 1.32, pourLift),
+        THREE.MathUtils.lerp(0.25, 0.0, pourLift),
+      );
+      mudKettle.rotation.y = Math.PI / 2;
+      mudKettle.rotation.x = 0.78 * Math.min(1, pourActive);
+      mudKettle.visible = time < 43.8;
+      mudKettle.updateMatrixWorld(true);
+      mudSpoutMarker.getWorldPosition(_s0);
+      mudSpoutDirMarker.getWorldPosition(_s1);
+      _dir.subVectors(_s1, _s0);
+      const bottleTargetY = time < 14.0 ? stumpTopY + 0.50 : time < 24.0 ? stumpTopY + 0.70 : time < 36.5 ? stumpTopY + 0.84 : stumpTopY + 1.01;
+      _end.set(0.0, bottleTargetY, 0.0);
+      mudPour.update(time, pourActive > 0.25 && mudKettle.visible, _s0, _end, _dir);
+
+      const dripActive =
+        pulse(time, 7.5, 12.8) +
+        pulse(time, 16.5, 20.8) +
+        pulse(time, 29.0, 34.5) +
+        pulse(time, 39.6, 42.8);
+      const dripColor = time < 16.0 ? 0x6b4423 : time < 28.0 ? 0xd4b254 : 0x9be7ff;
+      const glassSurfaceY = stumpTopY + 0.025 + Math.max(0.04, glassWater.scale.y) * 0.22;
+      _s0.set(0.0, stumpTopY + 0.36, 0.0);
+      _end.set(0.0, glassSurfaceY, 0.0);
+      neckDrip.update(time, dripActive > 0.22, _s0, _end, null, { streamColor: dripColor });
+
+      // Step 1 (feinsand): pouring sand grains shower down (13.3..15.2s) while sand mound rises organically!
+      const sandU = smooth(time, 13.4, 15.3);
+      sandChild.scale.y = Math.max(0.05, sandU);
+      sandChild.position.y = (1 - sandChild.scale.y) * 0.50;
+      mudSpecksGroup.visible = time >= 17.5;
+
+      sandPourParticles.group.visible = time >= 13.3 && time <= 15.3;
+      if (sandPourParticles.group.visible) {
+        sandPourParticles.group.children.forEach((p, i) => {
+          const ph = ((time * 2.2 + i * 0.13) % 1);
+          p.visible = true;
+          p.position.set(Math.sin(i * 2.1) * 0.08, 1.25 - ph * 0.62, Math.cos(i * 1.7) * 0.08);
+        });
+      }
+
+      // Step 2 (holzkohle): individual charcoal chunks drop & settle organically (22.7..25.6s)
+      const charU = smooth(time, 22.8, 25.5);
+      for (const { mesh, targetY, delay } of charcoalBed.items) {
+        const u = Math.max(0, Math.min(1, (charU - delay * 0.55) / 0.45));
+        const e = 1 - Math.pow(1 - u, 3);
+        mesh.position.y = targetY + (1 - e) * 0.58;
+        mesh.visible = u > 0.02;
+      }
+
+      // Unshielded water jet churns charcoal dust during Problem 3 (32.8..35.8s)!
+      const swirlActive = pulse(time, 32.8, 35.9);
+      swirlParticles.group.visible = swirlActive > 0.05;
+      if (swirlParticles.group.visible) {
+        swirlParticles.group.children.forEach((p, i) => {
+          const ang = time * 5.2 + i * 0.9;
+          p.visible = true;
+          p.position.set(Math.cos(ang) * 0.12, 0.78 + Math.sin(time * 4 + i) * 0.10, Math.sin(ang) * 0.12);
+        });
+      }
+
+      // Step 3 (flusskies): 88 individual river pebbles cascade onto the charcoal (36.0..38.8s)
+      const kiesU = smooth(time, 36.1, 38.8);
+      for (const { mesh, targetY, delay } of gravelBed.items) {
+        const u = Math.max(0, Math.min(1, (kiesU - delay * 0.55) / 0.45));
+        const e = 1 - Math.pow(1 - u, 3);
+        mesh.position.y = targetY + (1 - e) * 0.55;
+        mesh.visible = u > 0.02;
+      }
+
+      // Drinking Glass Level & Color + Clean Forward Slide solidly onto stump wood top
+      const glassSlideOut = smooth(time, 46.2, 47.6);
+      glassAnchor.position.set(glassSlideOut * 0.28, 0, glassSlideOut * 0.22);
+
+      const lvlFirst = smooth(time, 7.6, 12.2) * 0.76;
+      const lvlDrop1 = 1 - smooth(time, 13.5, 15.5) * 0.65;
+      const lvlSand = smooth(time, 16.6, 20.4) * 0.45;
+      const lvlDrop2 = 1 - smooth(time, 23.0, 25.0) * 0.65;
+      const lvlChar = smooth(time, 29.0, 34.0) * 0.55;
+      const lvlKies = smooth(time, 39.5, 42.6) * 0.15;
+      const lvlEmptyForBoil = 1 - smooth(time, 46.0, 47.4);
+      const lvlPureFinal = smooth(time, 49.0, 51.0) * 0.88;
+
+      let glassLevel = 0.05;
+      if (time < 13.5) glassLevel = Math.max(0.05, lvlFirst);
+      else if (time < 16.6) glassLevel = Math.max(0.15, lvlFirst * lvlDrop1);
+      else if (time < 23.0) glassLevel = Math.min(0.85, 0.25 + lvlSand);
+      else if (time < 29.0) glassLevel = Math.max(0.15, 0.70 * lvlDrop2);
+      else if (time < 46.0) glassLevel = Math.min(0.88, 0.22 + lvlChar + lvlKies);
+      else if (time < 49.0) glassLevel = Math.max(0.04, 0.88 * lvlEmptyForBoil);
+      else glassLevel = Math.max(0.05, lvlPureFinal);
+
+      glassWater.scale.y = glassLevel;
+      if (time < 16.5) glassWaterMat.color.setHex(0x6b4423);        // muddy brown
+      else if (time < 28.5) glassWaterMat.color.setHex(0xd4b254);   // amber yellow tint
+      else glassWaterMat.color.setHex(0x7dd3fc);                    // sparkling crystal clear!
+
+      germGroup.visible = time >= 42.6 && time <= 46.6;
+      if (germGroup.visible) {
+        germGroup.children.forEach((g, idx) => {
+          g.position.x = Math.cos(idx * 1.1 + time * 1.8) * 0.045;
+          g.position.z = Math.sin(idx * 1.1 + time * 1.8) * 0.045;
+        });
+      }
+
+      // Step 4 (abkochen): boils over fire, glides next to glass with spout-locked pure parabolic liquid arc!
+      const boilToGlass = smooth(time, 48.0, 48.8);
+      const returnToFire = smooth(time, 50.8, 52.4);
+      const pourSwing = boilToGlass * (1 - returnToFire);
+      const kettleTilt = smooth(time, 48.6, 49.0) * (1 - smooth(time, 50.5, 51.0));
+      boilKettle.position.set(
+        THREE.MathUtils.lerp(1.08, 0.56, pourSwing),
+        THREE.MathUtils.lerp(0.24, stumpTopY + 0.38, pourSwing),
+        THREE.MathUtils.lerp(-0.15, 0.22, pourSwing),
+      );
+      boilKettle.rotation.y = THREE.MathUtils.lerp(0, -Math.PI / 2, pourSwing);
+      boilKettle.rotation.x = 0.78 * kettleTilt;
+      boilKettle.updateMatrixWorld(true);
+      boilSpoutMarker.getWorldPosition(_s0);
+      boilSpoutDirMarker.getWorldPosition(_s1);
+      _dir.subVectors(_s1, _s0);
+      _end.set(glassAnchor.position.x, stumpTopY + 0.025 + Math.max(0.04, glassWater.scale.y) * 0.22, glassAnchor.position.z);
+      purePour.update(time, time >= 48.85 && time <= 50.65, _s0, _end, _dir);
+
+      const steamActive = pulse(time, 46.6, 48.8);
+      kettleSteam.group.visible = steamActive > 0.05;
+      if (kettleSteam.group.visible) {
+        kettleSteam.group.children.forEach((m, i) => {
+          const phase = ((time * 1.3 + i * 0.09) % 1);
+          m.visible = true;
+          m.position.set(1.08 + Math.sin(i * 1.7 + time * 2.0) * 0.07, 0.56 + phase * 0.75, -0.15 + Math.cos(i) * 0.05);
+          m.scale.setScalar(0.14 + 0.24 * phase);
+          m.material.opacity = 0.58 * steamActive * (1 - phase);
+        });
+      }
+    };
+  },
+});
+</script>
+</body>
+</html>

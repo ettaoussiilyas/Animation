@@ -1,0 +1,20 @@
+{
+  "sourceFormat": {
+    "width": 1254,
+    "height": 1254
+  },
+  "vectorMethod": "RGB threshold; boundary contour reconstruction; simplified quadratic curves; exact brand palette",
+  "palette": {
+    "black": "#111111",
+    "red": "#DD0000",
+    "gold": "#FFCE00",
+    "white": "#FFFFFF"
+  },
+  "sourcePixels": 1572516,
+  "vectorPathChars": {
+    "gold": 18380,
+    "red": 1404,
+    "silhouette": 2801
+  },
+  "generatedFiles": 29
+}

@@ -1,0 +1,155 @@
+{
+  "duration": 57.96,
+  "macro": [
+    23.5,
+    44.5
+  ],
+  "story": {
+    "object": "Thermoskanne",
+    "question": "Wie hält eine Thermoskanne deinen Kaffee zwölf Stunden lang heiß – ganz ohne Strom?",
+    "answer": "Ein evakuiertes Vakuum zwischen Doppelwänden blockiert Wärmeleitung und Konvektion komplett, eine spiegelnde Silberbeschichtung wirft Wärmestrahlung zurück ins Innere und ein dichter Deckel mit Gummiring sperrt heißen Dampf ein.",
+    "proof": "Im Querschnitt friert die Konvektion an der Innenwand sofort ein, sobald das Vakuum entsteht; die Silberbeschichtung reflektiert wellenförmige Infrarot-Strahlen direkt zurück in den Kaffee, und der Dichtungsdeckel stoppt den aufsteigenden Dampf.",
+    "sources": [
+      "https://de.wikipedia.org/wiki/Isolierkanne",
+      "https://en.wikipedia.org/wiki/Vacuum_flask",
+      "https://www.britannica.com/technology/thermos"
+    ],
+    "firstTest": "Auf dem Wintertisch wird dampfend heißer 90-Grad-Kaffee in eine normale einwandige Tasse gegossen; orange Wärmeteilchen entweichen sofort durch die Wand und steigen als Dampf auf, bis der Kaffee auf kalte 22 Grad fällt.",
+    "steps": [
+      {
+        "part": "doppelwand",
+        "problem": "Durch eine einzelne Gefäßwand entweicht die Wärme per Wärmeleitung ungehindert direkt in die kalte Umgebungsluft.",
+        "change": [
+          "Setze ein zweites Außengefäß rund um die Innenwand, sodass dazwischen ein isolierender Luftspalt entsteht."
+        ],
+        "retest": "Die direkte Wandleitung wird gebremst, doch blaue und orange Luftmoleküle wirbeln im Spalt und tragen die Hitze weiterhin nach außen.",
+        "times": [
+          11.4,
+          12.6,
+          19.6
+        ]
+      },
+      {
+        "part": "vakuum",
+        "problem": "Solange normale Luft im Doppelwand-Spalt steckt, transportiert Konvektion weiter Energie zur Außenwand.",
+        "change": [
+          "Pumpe die gesamte Luft über den Bodenstutzen ab und versiegle den Zwischenraum zu einem leeren Vakuum."
+        ],
+        "retest": "Ohne Luftteilchen stoppen Wärmeleitung und Konvektion sofort an der Innenwand – doch wellenförmige Wärmestrahlung durchquert weiter den leeren Spalt.",
+        "times": [
+          22.4,
+          24.8,
+          33.8
+        ]
+      },
+      {
+        "part": "silberbeschichtung",
+        "problem": "Unsichtbare Infrarot-Wärmestrahlung braucht keine Teilchen und entkommt weiterhin ungehindert durch das Vakuum.",
+        "change": [
+          "Bringe auf der vakuumseitigen Innenwand eine spiegelglatte, hauchdünne Silberbeschichtung auf."
+        ],
+        "retest": "Wellenförmige Infrarot-Strahlen treffen auf die Spiegelfläche und prallen direkt zurück in den heißen Kaffee – nur oben entweicht noch Dampf.",
+        "times": [
+          36.0,
+          37.2,
+          43.2
+        ]
+      },
+      {
+        "part": "deckel_dichtung",
+        "problem": "Durch die offene Halsöffnung steigt weiterhin heißer Wasserdampf nach oben und kühlt die Flüssigkeit aus.",
+        "change": [
+          "Setze einen konischen Isolierdeckel mit elastischem Gummidichtungsring fest in den Flaschenhals."
+        ],
+        "retest": "Der Dampf staut sich unter der Dichtung und die fertige Thermoskanne hält den Kaffee zwölf Stunden lang kochend heiß.",
+        "times": [
+          45.3,
+          46.3,
+          50.6
+        ]
+      }
+    ],
+    "finishedAt": 49.6,
+    "reveal": 51.2,
+    "return": 54.8,
+    "captionStyle": "karaoke",
+    "captions": [
+      [0.131, 0.551, "DU GIESST"],
+      [0.591, 1.232, "HEISSEN *KAFFEE*"],
+      [1.252, 1.552, "IN EINE"],
+      [1.592, 2.833, "NORMALE TASSE."],
+      [2.853, 3.213, "*DOCH* NACH"],
+      [3.253, 3.894, "WENIGEN MINUTEN"],
+      [3.934, 4.194, "IST ER"],
+      [4.254, 5.275, "*EISKALT.*"],
+      [5.295, 5.675, "DIE *WÄRME*"],
+      [5.715, 6.376, "FLIEHT EINFACH"],
+      [6.396, 6.736, "DURCH DIE"],
+      [6.756, 7.156, "*WAND* UND"],
+      [7.196, 7.536, "STEIGT IN"],
+      [7.576, 8.397, "DIE LUFT."],
+      [8.417, 8.757, "WIE HÄLT"],
+      [8.797, 9.618, "EINE *THERMOSKANNE*"],
+      [9.638, 10.058, "IHN *ZWÖLF*"],
+      [10.098, 10.679, "STUNDEN LANG"],
+      [10.699, 11.519, "HEISS? DER"],
+      [11.559, 12.0, "ERSTE TRICK"],
+      [12.04, 12.38, "IST EINE"],
+      [12.42, 13.721, "*DOPPELWAND.* ZWEI"],
+      [13.741, 15.062, "GEFÄSSE INEINANDER."],
+      [15.102, 15.782, "DAZWISCHEN STECKT"],
+      [15.822, 16.563, "ERSTMAL NORMALE"],
+      [16.603, 17.243, "*LUFT.* ES"],
+      [17.263, 17.604, "WIRD SCHON"],
+      [17.644, 18.564, "ETWAS BESSER."],
+      [18.604, 18.925, "*DOCH* DIE"],
+      [18.965, 19.925, "*LUFT* SELBST"],
+      [19.965, 20.766, "TRANSPORTIERT DIE"],
+      [20.806, 21.326, "*WÄRME* IMMER"],
+      [21.366, 21.727, "NOCH NACH"],
+      [21.767, 22.747, "AUSSEN. DARUM"],
+      [22.787, 23.268, "*PUMPST* DU"],
+      [23.308, 23.788, "ZWISCHEN DEN"],
+      [23.828, 24.729, "WÄNDEN DIE"],
+      [24.769, 25.509, "GESAMTE *LUFT*"],
+      [25.529, 26.69, "HERAUS. ES"],
+      [26.71, 27.211, "ENTSTEHT EIN"],
+      [27.251, 28.552, "*VAKUUM.* *OHNE*"],
+      [28.592, 29.133, "TEILCHEN GIBT"],
+      [29.173, 29.553, "ES WEDER"],
+      [29.593, 30.474, "*WÄRMELEITUNG* NOCH"],
+      [30.514, 31.895, "*KONVEKTION.* *DOCH*"],
+      [31.915, 32.336, "DIE KANNE"],
+      [32.376, 33.197, "VERLIERT TROTZDEM"],
+      [33.237, 34.398, "LANGSAM HITZE."],
+      [34.418, 35.919, "DURCH *WÄRMESTRAHLUNG.*"],
+      [35.959, 36.4, "DIE *LÖSUNG*"],
+      [36.44, 36.88, "IST EINE"],
+      [36.92, 38.381, "*SILBERBESCHICHTUNG*"],
+      [38.422, 38.702, "AUF DER"],
+      [38.742, 40.043, "INNENSEITE. GENAU"],
+      [40.063, 40.343, "WIE EIN"],
+      [40.383, 41.224, "*SPIEGEL.* SIE"],
+      [41.264, 41.685, "WIRFT DIE"],
+      [41.725, 43.446, "*INFRAROT*-STRAHLUNG"],
+      [43.466, 44.047, "EINFACH WIEDER"],
+      [44.087, 44.447, "ZURÜCK IN"],
+      [44.467, 44.988, "DEN *KAFFEE.*"],
+      [45.368, 45.689, "NUR NOCH"],
+      [45.729, 46.251, "EIN DICHTER"],
+      [46.291, 46.872, "*DECKEL* OBEN"],
+      [46.892, 47.955, "DRAUF, DAMIT"],
+      [47.975, 48.536, "KEIN HEISSER"],
+      [48.556, 49.84, "*DAMPF* ENTWEICHT."],
+      [49.94, 50.561, "*12* STUNDEN"],
+      [50.602, 51.644, "SPÄTER IMMER"],
+      [51.684, 52.727, "NOCH *HEISS.*"],
+      [52.747, 53.268, "GANZ *OHNE*"],
+      [53.308, 54.972, "*STROM.* *GESCHAFFT!*"],
+      [55.013, 55.333, "DU HAST"],
+      [55.373, 56.175, "EINE *THERMOSKANNE*"],
+      [56.196, 57.218, "GEBAUT. FOLGE"],
+      [57.258, 57.559, "FÜR MEHR."]
+    ]
+  }
+}

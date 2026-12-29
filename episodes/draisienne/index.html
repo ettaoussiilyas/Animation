@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Draisienne to Safety Bicycle — Build From Zero (Von Null)</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #061826; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createCinematicOutdoorLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel } from '/factory/render/threejs/kit/loaders/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+function pulse(t, a, b) {
+  const m = (a + b) * 0.5;
+  return t < m ? smooth(t, a, m) : 1 - smooth(t, m, b);
+}
+
+createScene({
+  exposure: 0.94,
+  background: 0x3b82c4,
+  fov: 38,
+  light: createCinematicOutdoorLighting,
+  hdri: '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
+  envIntensity: 0.40,
+  hdriBackground: true,
+  postprocessing: { bloom: { strength: 0.14, radius: 0.25, threshold: 1.35 } },
+  build: async ({ scene, camera, parts, sequence, renderer }) => {
+    console.log('=== STARTING BUILD ===');
+    
+    // Load ALL models
+    async function safeLoad(url, opts) {
+      try {
+        const res = await loadModel(url, opts);
+        console.log('Loaded:', url, 'size:', res.size);
+        return res;
+      } catch (e) {
+        console.error('Failed to load:', url, e);
+        return { group: new THREE.Group(), model: new THREE.Group(), animations: [], size: new THREE.Vector3(1,1,1) };
+      }
+    }
+
+    const [
+      walkingFigureRes,
+      draisienneRes,
+      velocipedeRes,
+      safetyBicycleRes,
+      diamondFrameRes,
+      chainMechanismRes,
+      derailleurMechRes,
+    ] = await Promise.all([
+      safeLoad('./models/walking_figure.glb', { center: false, groundY: null }),
+      safeLoad('./models/draisienne.glb', { center: false, groundY: null }),
+      safeLoad('./models/velocipede.glb', { center: false, groundY: null }),
+      safeLoad('./models/safety_bicycle.glb', { center: false, groundY: null }),
+      safeLoad('./models/diamond_frame.glb', { center: false, groundY: null }),
+      safeLoad('./models/chain_mechanism.glb', { center: false, groundY: null }),
+      safeLoad('./models/derailleur_mech.glb', { center: false, groundY: null }),
+    ]);
+
+    // Ground plane
+    const groundPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 30),
+      new THREE.MeshStandardMaterial({ color: 0xd9be93, roughness: 0.88, metalness: 0.02 }),
+    );
+    groundPlane.rotation.x = -Math.PI / 2;
+    groundPlane.position.set(0, -1.6, 0);
+    groundPlane.receiveShadow = true;
+    scene.add(groundPlane);
+
+    // Register ALL required parts from episode.json FIRST (for validation)
+    const requiredParts = ['walking', 'draisienne', 'velocipede', 'safety_bicycle', 'diamond_frame', 'chain_mechanism', 'derailleur'];
+    requiredParts.forEach(name => {
+      const g = new THREE.Group();
+      scene.add(g);
+      parts[name] = { node: g, from: [0, 1.5, 0], turn: 0.0 };
+    });
+
+    // Helper to safely get object by name
+    function getByName(group, name) {
+      if (!group) return null;
+      const obj = group.getObjectByName(name);
+      if (obj) return obj;
+      let found = null;
+      group.traverse(o => { if (o.name === name) found = o; });
+      return found;
+    }
+
+    // Walking Figure (firstTest) - use raw group
+    const walkingGroup = walkingFigureRes.group;
+    walkingGroup.position.set(-0.5, -1.6, 0);
+    walkingGroup.rotation.y = -0.3;
+    walkingGroup.scale.setScalar(0.9);
+    scene.add(walkingGroup);
+    parts.walking.node = walkingGroup;
+
+    // Draisienne - use raw group directly (simpler, more robust)
+    const draisienneGroup = draisienneRes.group;
+    draisienneGroup.position.set(-0.2, -1.6, 0);
+    scene.add(draisienneGroup);
+    parts.draisienne.node = draisienneGroup;
+
+    // Velocipede - use raw group directly
+    const velocipedeGroup = velocipedeRes.group;
+    velocipedeGroup.position.set(-0.2, -1.6, 0);
+    scene.add(velocipedeGroup);
+    parts.velocipede.node = velocipedeGroup;
+
+    // Safety Bicycle - use raw group directly
+    const safetyGroup = safetyBicycleRes.group;
+    safetyGroup.position.set(-0.2, -1.6, 0);
+    scene.add(safetyGroup);
+    parts.safety_bicycle.node = safetyGroup;
+
+    // Diamond Frame Detail Group (for macro shot)
+    const diamondFrameGroup = new THREE.Group();
+    scene.add(diamondFrameGroup);
+    diamondFrameRes.group.traverse(o => { if (o.isMesh) diamondFrameGroup.add(o.clone()); });
+    diamondFrameGroup.position.set(0.5, 0.5, 0);
+    diamondFrameGroup.visible = false;
+    parts.diamond_frame.node = diamondFrameGroup;
+
+    // Chain Mechanism Group
+    const chainGroup = new THREE.Group();
+    scene.add(chainGroup);
+    chainMechanismRes.group.traverse(o => { if (o.isMesh) chainGroup.add(o.clone()); });
+    chainGroup.position.set(0.5, -0.35, 0.45);
+    chainGroup.visible = false;
+    parts.chain_mechanism.node = chainGroup;
+
+    // Derailleur Mechanism Group
+    const derailleurGroup = new THREE.Group();
+    scene.add(derailleurGroup);
+    derailleurMechRes.group.traverse(o => { if (o.isMesh) derailleurGroup.add(o.clone()); });
+    derailleurGroup.position.set(0.5, -0.35, 0.45);
+    derailleurGroup.visible = false;
+    parts.derailleur.node = derailleurGroup;
+
+    // Animation references - get from raw groups
+    const walkLegs = [walkingGroup.getObjectByName('leg_r'), walkingGroup.getObjectByName('leg_l')];
+    const walkArms = [walkingGroup.getObjectByName('arm_r'), walkingGroup.getObjectByName('arm_l')];
+    
+    // Draisienne wheels - get from raw group
+    const dWheelF = getByName(draisienneGroup, 'wheel_f_tire')?.parent || new THREE.Group();
+    const dWheelR = getByName(draisienneGroup, 'wheel_r_tire')?.parent || new THREE.Group();
+    const dWheelFR = dWheelF.children.filter(c => c.isMesh);
+    const dWheelRR = dWheelR.children.filter(c => c.isMesh);
+
+    // Velocipede pedals
+    const vPedalL = getByName(velocipedeGroup, 'pedal_l');
+    const vPedalR = getByName(velocipedeGroup, 'pedal_r');
+    let vPedalAngle = 0;
+
+    // Safety bicycle parts
+    const sCrankL = getByName(safetyGroup, 'crank_l');
+    const sCrankR = getByName(safetyGroup, 'crank_r');
+    const sChainring = getByName(safetyGroup, 'chainring');
+    const sSprocket = getByName(safetyGroup, 'sprocket');
+    const sWheelF = getByName(safetyGroup, 'wheel_f_tire')?.parent || new THREE.Group();
+    const sWheelR = getByName(safetyGroup, 'wheel_r_tire')?.parent || new THREE.Group();
+    let sPedalAngle = 0;
+
+    // Camera sequence
+    const camMove = sequence([
+      { t: 0.0, hold: 3.5, pos: [1.8, 1.2, 3.8], lookAt: [-0.3, 0.2, 0.0] },
+      { t: 3.5, hold: 3.3, pos: [1.5, 0.8, 3.2], lookAt: [-0.2, 0.1, 0.0] },
+      { t: 6.8, hold: 4.4, pos: [1.2, 0.5, 2.8], lookAt: [-0.1, 0.0, 0.0] },
+      { t: 11.2, hold: 4.8, pos: [0.8, -0.2, 2.5], lookAt: [0.0, -0.1, 0.0] },
+      { t: 16.0, hold: 4.5, pos: [1.5, 0.9, 3.0], lookAt: [-0.1, 0.3, 0.0] },
+      { t: 20.5, hold: 5.5, pos: [1.0, 0.2, 2.5], lookAt: [-0.1, 0.4, 0.0] },
+      { t: 26.0, hold: 4.5, pos: [1.8, 1.0, 3.2], lookAt: [-0.1, 0.5, 0.0] },
+      { t: 30.5, hold: 5.5, pos: [1.5, 0.8, 3.0], lookAt: [-0.1, 0.2, 0.0] },
+      { t: 36.0, hold: 5.5, pos: [0.6, 0.0, 2.2], lookAt: [0.0, 0.1, 0.0] },
+      { t: 41.5, hold: 2.5, pos: [1.2, 0.5, 2.6], lookAt: [-0.1, 0.1, 0.0] },
+      { t: 44.0, hold: 4.5, pos: [0.8, 0.3, 2.3], lookAt: [0.0, 0.1, 0.0] },
+      { t: 48.5, hold: 2.5, pos: [1.0, 0.4, 2.5], lookAt: [-0.1, 0.1, 0.0] },
+      { t: 51.0, hold: 1.2, pos: [1.5, 0.8, 3.2], lookAt: [-0.2, 0.2, 0.0] },
+      { t: 52.2, hold: 1.6, pos: [1.8, 1.0, 3.5], lookAt: [-0.2, 0.2, 0.0] },
+      { t: 53.8, hold: 2.7, pos: [1.8, 1.2, 3.8], lookAt: [-0.3, 0.2, 0.0] },
+    ]);
+
+    return (time) => {
+      camMove(time);
+
+      // Walking animation (first 3.5s)
+      if (time < 3.5) {
+        const walkPhase = time * 4;
+        walkLegs.forEach((leg, i) => {
+          if (leg) leg.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.4;
+        });
+        walkArms.forEach((arm, i) => {
+          if (arm) arm.rotation.x = -Math.sin(walkPhase + i * Math.PI) * 0.3;
+        });
+      }
+
+      // Draisienne rolling (3.5 - 16s)
+      if (time >= 3.5 && time < 16.0) {
+        const rollPhase = (time - 3.5) * 3;
+        // Rotate all wheel meshes in draisienne group
+        draisienneGroup.traverse(o => { 
+          if (o.name?.includes('wheel') && o.isMesh) o.rotation.x = -rollPhase; 
+        });
+        const progress = smooth(time, 3.5, 11.2);
+        draisienneGroup.position.z = THREE.MathUtils.lerp(0, -1.5, progress);
+        if (time >= 11.2) {
+          const instability = pulse(time, 11.2, 16.0);
+          draisienneGroup.rotation.z = Math.sin(time * 5) * 0.15 * instability;
+          draisienneGroup.rotation.x = Math.sin(time * 4) * 0.1 * instability;
+        }
+      }
+
+      // Velocipede (16 - 30.5s)
+      if (time >= 16.0 && time < 30.5) {
+        vPedalAngle += 0.08;
+        if (vPedalL) vPedalL.rotation.x = Math.sin(vPedalAngle) * 0.5;
+        if (vPedalR) vPedalR.rotation.x = -Math.sin(vPedalAngle) * 0.5;
+        // Rotate big wheel
+        velocipedeGroup.traverse(o => { if (o.name?.includes('big_wheel') && o.isMesh) o.rotation.x = -vPedalAngle * 2; });
+        const progress = smooth(time, 16.0, 26.0);
+        velocipedeGroup.position.z = THREE.MathUtils.lerp(0, -2.0, progress);
+        if (time >= 26.0) {
+          const crash = smooth(time, 26.0, 28.0);
+          velocipedeGroup.rotation.x = -crash * Math.PI / 2;
+          velocipedeGroup.position.y = -crash * 0.5;
+        }
+      }
+
+      // Safety bicycle (30.5s onwards)
+      if (time >= 30.5) {
+        sPedalAngle += 0.12;
+        if (sCrankL) sCrankL.rotation.x = Math.sin(sPedalAngle) * 0.8;
+        if (sCrankR) sCrankR.rotation.x = -Math.sin(sPedalAngle) * 0.8;
+        if (sChainring) sChainring.rotation.x = -sPedalAngle * 2.5;
+        if (sSprocket) sSprocket.rotation.x = -sPedalAngle * 5;
+        // Rotate wheels
+        safetyGroup.traverse(o => { if (o.name?.includes('wheel') && o.isMesh) o.rotation.x = -sPedalAngle * 2.5; });
+        const progress = smooth(time, 30.5, 51.0);
+        safetyGroup.position.z = THREE.MathUtils.lerp(0, -4.0, progress);
+      }
+
+      // Part mounting animations
+      const dMount = smooth(time, 3.5, 5.0);
+      draisienneGroup.position.y = (1 - dMount) * 1.5;
+
+      const vMount = smooth(time, 16.0, 18.0);
+      velocipedeGroup.position.y = (1 - vMount) * 1.5;
+
+      const sMount = smooth(time, 30.5, 33.0);
+      safetyGroup.position.y = (1 - sMount) * 1.5;
+
+      // Diamond frame macro (36 - 41.5s)
+      const dfMount = smooth(time, 36.0, 38.0);
+      diamondFrameGroup.visible = dfMount > 0.01;
+      diamondFrameGroup.position.y = (1 - dfMount) * 1.0;
+
+      // Chain mechanism (44 - 48.5s)
+      const cmMount = smooth(time, 44.0, 46.0);
+      chainGroup.visible = cmMount > 0.01;
+      chainGroup.position.y = (1 - cmMount) * 1.0;
+      if (chainGroup.visible) {
+        chainGroup.children.forEach(c => {
+          if (c.name?.startsWith('chain_link')) {
+            c.rotation.x += 0.02;
+          }
+        });
+      }
+
+      // Derailleur (48.5 - 51s)
+      const dmMount = smooth(time, 48.5, 50.0);
+      derailleurGroup.visible = dmMount > 0.01;
+      derailleurGroup.position.y = (1 - dmMount) * 1.0;
+
+      // Hide earlier stages when new ones appear
+      if (time >= 16.0) {
+        draisienneGroup.visible = false;
+        walkingGroup.visible = false;
+      }
+      if (time >= 30.5) {
+        velocipedeGroup.visible = false;
+      }
+    };
+  },
+});
+</script>
+</body>
+</html>

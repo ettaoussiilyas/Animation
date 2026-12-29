@@ -1,0 +1,19 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#222}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const W=1200,H=900;const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(W,H);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.6;document.body.appendChild(r.domElement);
+const sc=new THREE.Scene();sc.background=new THREE.Color(0xe0e6ee);
+sc.add(new THREE.HemisphereLight(0xffffff,0x888888,1.5));const d=new THREE.DirectionalLight(0xffffff,2.5);d.position.set(3,5,2);sc.add(d);
+const gltf=await new GLTFLoader().loadAsync(`/assets/models/classic-roadster-bicycle/classic-roadster-bicycle.glb`);sc.add(gltf.scene);
+// balls at candidate points in model coords
+function ball(p,c){const m=new THREE.Mesh(new THREE.SphereGeometry(0.012,12,12),new THREE.MeshBasicMaterial({color:c}));m.position.set(...p);sc.add(m);}
+ball([0.1,-0.188,0.565],0xff0000); // rear axle
+ball([0.1,-0.30,0.10],0x00aa00); // guessed BB
+ball([0.1,-0.188,-0.585],0x0000ff); // front axle
+// axes lines at x=0.2 along z and y ticks
+const mat=new THREE.LineBasicMaterial({color:0xff00ff});
+for(const z of [0.0,0.2,0.4,0.565,0.8]){const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.25,-0.62,z),new THREE.Vector3(0.25,-0.56,z)]);sc.add(new THREE.Line(g,mat));}
+const cam=new THREE.PerspectiveCamera(22,W/H,0.05,20);cam.position.set(3.2,-0.15,0.12);cam.lookAt(0,-0.15,0.12);
+r.render(sc,cam);window.__done=true;
+</script></body></html>

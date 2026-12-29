@@ -1,0 +1,9 @@
+Eine einzige Birne auf dem Weihnachtsbaum brennt durch – und eigentlich müsste sofort der ganze Baum dunkel sein. Schließlich sind alle Lämpchen in einer Reihe geschaltet. Eine Lücke, und der Strom steht.
+
+Der Strom fließt hier wie Wasser durch einen einzigen Schlauch: erst durch den Glühfaden der ersten Birne, dann zur nächsten. Reißt dieser dünne Draht, ist die Leitung unterbrochen.
+
+Doch tief im Inneren der Birne versteckt sich ein winziger Trick: ein kleiner Zusatzdraht direkt unter dem Glühfaden. Er ist mit einer dünnen Isolierschicht überzogen – solange die Birne leuchtet, fließt hier kein Strom.
+
+Sobald der Glühfaden aber durchbrennt, staut sich die gesamte Spannung von zweihundertdreißig Volt genau an diesem Punkt. Sie schlägt durch die Isolierschicht hindurch und schweißt den Zusatzdraht fest – ein neuer Weg für den Strom.
+
+Alle anderen Birnen leuchten weiter, teilen sich jetzt aber etwas mehr Spannung – tausche die kaputte Birne also trotzdem bald aus. So rettet ein winziger Draht deine gesamte Lichterkette. Geschafft – jetzt weißt du, wie sie funktioniert. Folge für mehr!

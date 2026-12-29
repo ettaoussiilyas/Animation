@@ -1,0 +1,11 @@
+Du gießt heißen Kaffee in eine normale Tasse – doch nach wenigen Minuten ist er eiskalt. Die Wärme flieht einfach durch die Wand und steigt in die Luft. Wie hält eine Thermoskanne ihn zwölf Stunden lang heiß?
+
+Der erste Trick ist eine Doppelwand: zwei Gefäße ineinander. Dazwischen steckt erst mal normale Luft. Es wird schon etwas besser – doch die Luft selbst transportiert die Wärme immer noch nach außen.
+
+Darum pumpst du zwischen den Wänden die gesamte Luft heraus – es entsteht ein Vakuum. Ohne Teilchen gibt es weder Wärmeleitung noch Konvektion. Doch die Kanne verliert trotzdem langsam Hitze – durch Wärmestrahlung.
+
+Die Lösung ist eine hauchdünne Silberbeschichtung auf der Innenseite, genau wie ein Spiegel. Sie wirft die unsichtbare Infrarot-Strahlung einfach wieder zurück in den Kaffee.
+
+Nur noch ein dichter Deckel oben drauf, damit kein heißer Dampf entweicht.
+
+Zwölf Stunden später immer noch heiß – ganz ohne Strom. Geschafft – du hast eine Thermoskanne gebaut. Folge für mehr!

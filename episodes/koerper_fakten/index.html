@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>5 Körper-Fakten — Wissenssnack</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #111111; }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/",
+    "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/rapier.es.js"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createScene } from '/factory/render/threejs/kit/scene/index.js';
+import { createStudioLighting } from '/factory/render/threejs/kit/lighting/index.js';
+import { loadModel, setXRayShell } from '/factory/render/threejs/kit/loaders/index.js';
+import { createParticleSystem } from '/factory/render/threejs/kit/environments/index.js';
+
+function smooth(t, a, b) {
+  const x = Math.max(0, Math.min(1, (t - a) / Math.max(1e-5, b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+createScene({
+  background: 0x111111,
+  hdri: '/assets/hdri/studio_small_09_1k.hdr',
+  envIntensity: 0.34,
+  light: createStudioLighting,
+  exposure: 0.94,
+  fov: 36,
+  postprocessing: {
+    bloom: { strength: 0.14, radius: 0.30, threshold: 1.42 },
+  },
+  async build({ scene, parts, sequence, lights }) {
+    const [headRes, earRes, brainRes, iceRes, cadRes] = await Promise.all([
+      loadModel('/assets/models/human-head-anatomy-model/human-head-anatomy-model.glb', { targetHeight: 1.48, groundY: 0.0 }),
+      loadModel('/assets/models/ear-sculpture-study/ear-sculpture-study.glb', { targetHeight: 0.34 }),
+      loadModel('/assets/models/anatomical-human-brain/anatomical-human-brain.glb', { targetHeight: 0.56 }),
+      loadModel('/assets/models/strawberry-ice-cream-cone/strawberry-ice-cream-cone.glb', { targetHeight: 0.36 }),
+      loadModel('models/koerper_parts.glb', { center: false, groundY: null }),
+    ]);
+
+    if (lights.key) {
+      lights.key.position.set(1.9, 3.2, 2.8);
+      lights.key.intensity = 2.45;
+    }
+    if (lights.fill) {
+      lights.fill.intensity = 0.52;
+    }
+    const accentLight = new THREE.PointLight(0xffce00, 0.5, 3.2, 1.5);
+    accentLight.position.set(0.0, 1.25, 0.95);
+    scene.add(accentLight);
+
+    // Sleek dark surgical turntable pedestal
+    const stageBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.28, 0.08, 64),
+      new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.42, metalness: 0.58 })
+    );
+    stageBase.position.set(0, -0.04, 0);
+    stageBase.receiveShadow = true;
+    scene.add(stageBase);
+
+    const goldRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.16, 0.008, 10, 64),
+      new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xb45309, emissiveIntensity: 0.35, metalness: 0.8, roughness: 0.25 })
+    );
+    goldRing.rotation.x = Math.PI / 2;
+    goldRing.position.set(0, 0.002, 0);
+    scene.add(goldRing);
+
+    // Continuous Hero Anatomical Head/Bust (Translucent X-Ray Shell)
+    const bodyRig = new THREE.Group();
+    scene.add(bodyRig);
+
+    setXRayShell(headRes.group, { opacity: 0.26, color: 0x7dd3fc, roughness: 0.18 });
+    bodyRig.add(headRes.group);
+
+    // Brain inside Cranium
+    const brainMat = new THREE.MeshStandardMaterial({
+      color: 0xe69f9f, roughness: 0.46, metalness: 0.04,
+      emissive: 0x000000, emissiveIntensity: 0.0,
+    });
+    brainRes.group.traverse((c) => {
+      if (c.isMesh) {
+        c.material = brainMat;
+        c.castShadow = true;
+      }
+    });
+    brainRes.group.position.set(0.0, 0.96, -0.03);
+    bodyRig.add(brainRes.group);
+
+    // CAD parts extraction with creased smooth normals
+    const cadMap = {};
+    cadRes.group.traverse((c) => {
+      if (c.isMesh && c.name) {
+        c.geometry = toCreasedNormals(c.geometry, 0.58);
+        cadMap[c.name] = c;
+      }
+    });
+
+    // BEAT 0 (0.0..8.1s — Fact 1: Inner Ear & 3 mm Stapes Bone)
+    const earAnchor = new THREE.Group();
+    earAnchor.position.set(0.30, 0.80, -0.02);
+    bodyRig.add(earAnchor);
+
+    setXRayShell(earRes.group, { opacity: 0.32, color: 0x93c5fd, roughness: 0.16, doubleSided: true });
+    earRes.group.rotation.y = Math.PI * 0.48;
+    earAnchor.add(earRes.group);
+
+    // Inner-Ear Ossicle Stage right inside ear canal (clean macro scale!)
+    const middleEarGroup = new THREE.Group();
+    middleEarGroup.position.set(0.02, -0.02, 0.04);
+    middleEarGroup.scale.setScalar(0.46);
+    earAnchor.add(middleEarGroup);
+
+    const boneMat = new THREE.MeshStandardMaterial({ color: 0xf7f1df, roughness: 0.32, metalness: 0.05 });
+    const stapesMesh = cadMap['stapes_bone'];
+    if (stapesMesh) {
+      stapesMesh.material = boneMat;
+      middleEarGroup.add(stapesMesh);
+    }
+    const incusMesh = cadMap['incus_hint'];
+    if (incusMesh) {
+      incusMesh.material = new THREE.MeshStandardMaterial({ color: 0xe6dec7, roughness: 0.40 });
+      middleEarGroup.add(incusMesh);
+    }
+    const caliperMesh = cadMap['caliper_gauge'];
+    if (caliperMesh) {
+      caliperMesh.material = new THREE.MeshStandardMaterial({
+        color: 0xffce00, emissive: 0x92400e, emissiveIntensity: 0.25, metalness: 0.82, roughness: 0.22,
+      });
+      middleEarGroup.add(caliperMesh);
+    }
+
+    // Concentric acoustic sound-wave rings approaching ear stapes!
+    const soundRings = [0, 1, 2].map((idx) => {
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.098, 32), ringMat);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(0.22, 0.05, 0.02);
+      earAnchor.add(ring);
+      return { ring, mat: ringMat, idx };
+    });
+
+    // STEP 1: parts.haut_schicht (8.2..14.8s — Fact 2: Largest Organ ~15% Weight)
+    const skinGroup = new THREE.Group();
+    skinGroup.position.set(0.0, 0.06, 0.02);
+    bodyRig.add(skinGroup);
+    parts.haut_schicht = { node: skinGroup, from: [0, -0.22, 0], turn: 0.35 };
+
+    const skinColors = {
+      skin_subcutis: { color: 0xf6c945, rough: 0.52 },
+      skin_dermis: { color: 0xd94848, rough: 0.46 },
+      skin_epidermis: { color: 0xe3a078, rough: 0.54 },
+    };
+    const skinSlices = ['skin_subcutis', 'skin_dermis', 'skin_epidermis'].map((k, idx) => {
+      const m = cadMap[k];
+      if (!m) return null;
+      m.material = new THREE.MeshStandardMaterial({
+        color: skinColors[k].color, roughness: skinColors[k].rough, metalness: 0.03,
+      });
+      m.scale.setScalar(1.0);
+      m.rotation.y = -0.35;
+      skinGroup.add(m);
+      return { m, idx };
+    }).filter(Boolean);
+
+    // Physical 15% Body-Weight Donut Gauge Ring hovering cleanly in upper-left frame during Fact 2!
+    const gaugeGroup = new THREE.Group();
+    gaugeGroup.position.set(-0.32, 0.48, 0.24);
+    gaugeGroup.rotation.y = -0.35;
+    skinGroup.add(gaugeGroup);
+    const gaugeBg = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.024, 14, 48),
+      new THREE.MeshStandardMaterial({ color: 0x222836, roughness: 0.45, metalness: 0.4 })
+    );
+    const gaugeSlice15 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.030, 14, 24, Math.PI * 2 * 0.15),
+      new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xd97706, emissiveIntensity: 0.65, roughness: 0.22 })
+    );
+    gaugeSlice15.rotation.z = Math.PI * 0.35;
+    gaugeGroup.add(gaugeBg, gaugeSlice15);
+
+    // STEP 2: parts.geschmack_kaelte (15.1..21.4s — Fact 3: Cold Food Tastes Less Sweet!)
+    const tasteGroup = new THREE.Group();
+    tasteGroup.position.set(0.0, 0.56, 0.58);
+    bodyRig.add(tasteGroup);
+    parts.geschmack_kaelte = { node: tasteGroup, from: [0, -0.18, 0.22], turn: 0 };
+
+    const tongueMesh = cadMap['tongue_pad'];
+    if (tongueMesh) {
+      tongueMesh.material = new THREE.MeshStandardMaterial({ color: 0xd6536d, roughness: 0.48, metalness: 0.04 });
+      tongueMesh.rotation.x = 0.18;
+      tasteGroup.add(tongueMesh);
+    }
+
+    // Left = WARM TRPM5 receptor (wide open glowing gold ring) vs Right = COLD TRPM5 receptor (constricted frosty cyan ring)
+    const warmRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.052, 0.012, 12, 32),
+      new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xd97706, emissiveIntensity: 0.65, roughness: 0.22 })
+    );
+    warmRing.rotation.x = Math.PI / 2;
+    warmRing.position.set(-0.11, 0.10, 0.04);
+
+    const coldRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.052, 0.012, 12, 32),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.55, roughness: 0.18 })
+    );
+    coldRing.rotation.x = Math.PI / 2;
+    coldRing.position.set(0.11, 0.10, 0.04);
+    tasteGroup.add(warmRing, coldRing);
+
+    // Identical Sugar Crystals falling onto Warm vs Cold receptors
+    const sugarMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.15, clearcoat: 1.0 });
+    const sugarDrops = [];
+    for (let i = 0; i < 6; i++) {
+      const side = i < 3 ? -0.11 : 0.11;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.022), sugarMat);
+      m.rotation.set(i * 0.4, i * 0.7, 0.3);
+      tasteGroup.add(m);
+      sugarDrops.push({ m, side, phase: (i % 3) / 3 });
+    }
+
+    // Rising Sweetness Signal Pulses: BIG glowing gold orbs on Warm side vs TINY dim blue orbs on Cold side!
+    const warmPulses = [0, 1, 2].map((idx) => {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xf59e0b, emissiveIntensity: 0.95 })
+      );
+      tasteGroup.add(m);
+      return { m, idx };
+    });
+    const coldPulses = [0, 1, 2].map((idx) => {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.010, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0369a1, emissiveIntensity: 0.35 })
+      );
+      tasteGroup.add(m);
+      return { m, idx };
+    });
+
+    // Real CC0 Ice Cream Cone attached to bodyRig directly so it appears smoothly across BOTH Fact 3 (cooling Tongue) & Fact 4 (Palate Brain Freeze)!
+    iceRes.group.rotation.z = 0.25;
+    iceRes.group.visible = false;
+    bodyRig.add(iceRes.group);
+
+    // STEP 3: parts.brain_freeze (21.8..28.6s — Fact 4: Fast Ice Bite -> Brain Freeze & Fact 5 Gold Payoff!)
+    const freezeGroup = new THREE.Group();
+    freezeGroup.position.set(0.0, 0.0, 0.0);
+    bodyRig.add(freezeGroup);
+    parts.brain_freeze = { node: freezeGroup, from: [0, -0.14, 0.16], turn: 0 };
+
+    // Curved Trigeminal Nerve / Blood Vessel Path from upper palate up into Brain
+    const nerveCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.0, 0.62, 0.34),
+      new THREE.Vector3(0.0, 0.78, 0.38),
+      new THREE.Vector3(0.0, 0.92, 0.22),
+      new THREE.Vector3(0.0, 0.98, 0.04),
+    ]);
+    const nerveMat = new THREE.MeshStandardMaterial({
+      color: 0xdd0000, emissive: 0xdd0000, emissiveIntensity: 0.0, roughness: 0.25,
+    });
+    const nerveTube = new THREE.Mesh(new THREE.TubeGeometry(nerveCurve, 28, 0.013, 10, false), nerveMat);
+    freezeGroup.add(nerveTube);
+
+    const nervePulse = new THREE.Mesh(
+      new THREE.SphereGeometry(0.030, 14, 12),
+      new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xdd0000, emissiveIntensity: 1.2 })
+    );
+    freezeGroup.add(nervePulse);
+
+    // Icy mist puffs around cold palate impact
+    const frostMist = createParticleSystem(20, { color: 0xbae6fd, size: 0.045, opacity: 0.26, style: 'mist' });
+    scene.add(frostMist.group);
+
+    // Fact 5 Payoff (28.8..36.6s): Wissenssnack Golden Neural Synaptic Sparks clearly OUTSIDE Cortex Surface!
+    const sparkOffsets = [
+      [-0.22, 1.04, 0.20], [0.22, 1.04, 0.18], [-0.14, 1.22, 0.10],
+      [0.14, 1.20, 0.10], [-0.26, 0.94, 0.08], [0.25, 0.95, 0.06],
+      [0.00, 1.26, 0.14], [0.02, 0.88, 0.24], [-0.10, 1.12, 0.24], [0.12, 1.10, 0.24],
+    ];
+    const goldSparks = sparkOffsets.map(([sx, sy, sz], idx) => {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.024, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xffce00, emissive: 0xffb703, emissiveIntensity: 1.5 })
+      );
+      m.position.set(sx, sy, sz);
+      freezeGroup.add(m);
+      return { m, base: [sx, sy, sz], idx };
+    });
+
+    // Camera Trajectory (36.6s fast continuous flow from Ear -> Skin -> Tongue -> Brain Freeze -> Wissenssnack Gold Loop!)
+    const track = sequence([
+      // 0.0..2.2s: Full translucent X-Ray head opening ("5 Wissenssnacks für heute: 1.")
+      { t: 0.0, pos: [0.68, 0.96, 1.82], lookAt: [0.04, 0.80, 0.00], fov: 36 },
+      // 2.5..8.0s: Dynamic zoom into right ear -> 3 mm Steigbügel vibrating beside golden caliper
+      { t: 2.6, pos: [0.76, 0.84, 0.52], lookAt: [0.32, 0.79, 0.03], fov: 34 },
+      { t: 7.4, pos: [0.72, 0.82, 0.44], lookAt: [0.32, 0.78, 0.03], fov: 33 },
+      // 8.4..14.8s (haut_schicht): Frame 3-layer terraced skin peel + 15% gold donut gauge cleanly!
+      { t: 9.6, pos: [-0.82, 0.70, 1.62], lookAt: [-0.14, 0.34, 0.14], fov: 36 },
+      { t: 14.4, pos: [-0.56, 0.72, 1.66], lookAt: [-0.10, 0.36, 0.14], fov: 36 },
+      // 15.2..21.4s (geschmack_kaelte): Swoop front cleanly framing BOTH Warm gold & Cold blue receptors + ice cone!
+      { t: 16.5, pos: [0.06, 0.96, 1.76], lookAt: [0.04, 0.65, 0.54], fov: 35 },
+      { t: 21.0, pos: [0.16, 0.96, 1.72], lookAt: [0.04, 0.65, 0.54], fov: 35 },
+      // 22.0..28.6s (brain_freeze): Pull slightly up/side framing ice cone against palate + crimson nerve pulse into red-hot brain!
+      { t: 23.2, pos: [0.46, 0.96, 1.50], lookAt: [0.02, 0.88, 0.12], fov: 36, shake: 0.014 },
+      { t: 27.8, pos: [0.24, 1.06, 1.36], lookAt: [0.0, 0.96, 0.02], fov: 36, shake: 0.010 },
+      // 29.0..36.6s (reveal + return): Golden Wissenssnack neural glow + seamless glide back to 0.0s head profile!
+      { t: 30.2, pos: [-0.28, 1.08, 1.44], lookAt: [0.0, 0.94, 0.0], fov: 36 },
+      { t: 34.2, pos: [0.48, 0.98, 1.72], lookAt: [0.02, 0.84, 0.0], fov: 36 },
+      { t: 36.6, pos: [0.68, 0.96, 1.82], lookAt: [0.04, 0.80, 0.00], fov: 36 },
+    ]);
+
+    return (time) => {
+      track(time);
+
+      // 1. Ear Stapes Acoustic Vibration + Sound Wave Rings (0..8.5s)
+      const earActive = 1.0 - smooth(time, 8.2, 9.2);
+      if (stapesMesh) {
+        stapesMesh.position.x = Math.sin(time * 26) * 0.009 * earActive;
+      }
+      soundRings.forEach((sr) => {
+        const phase = ((time * 1.4 + sr.idx * 0.33) % 1.0);
+        sr.ring.visible = earActive > 0.05;
+        sr.ring.position.x = 0.24 - phase * 0.18;
+        sr.ring.scale.setScalar(1.3 - phase * 0.7);
+        sr.mat.opacity = earActive * Math.sin(phase * Math.PI) * 0.75;
+      });
+
+      // 2. Skin Cutaway Peel + 15% Gauge Animation (8.2..15.2s)
+      const peelOpen = smooth(time, 9.2, 11.4);
+      skinSlices.forEach((s) => {
+        s.m.position.z = 0.01 + s.idx * 0.024 * peelOpen;
+      });
+      gaugeGroup.rotation.y = -0.35 + smooth(time, 8.6, 14.5) * 0.25;
+
+      // 3. Cold vs Warm Sweetness Comparison (15.1..21.8s)
+      const tasteActive = smooth(time, 15.1, 16.0) * (1 - smooth(time, 21.4, 22.4));
+      tasteGroup.visible = tasteGroup.visible && time < 22.5;
+      sugarDrops.forEach((sd) => {
+        const p = (time * 0.95 + sd.phase) % 1.0;
+        sd.m.visible = tasteActive > 0.05;
+        sd.m.position.set(sd.side + (sd.phase - 0.33) * 0.03, 0.28 - p * 0.18, 0.04);
+      });
+      warmPulses.forEach((wp) => {
+        const p = (time * 1.35 + wp.idx * 0.33) % 1.0;
+        wp.m.visible = tasteActive > 0.05;
+        wp.m.position.set(-0.11, 0.12 + p * 0.26, 0.04);
+        wp.m.scale.setScalar(0.8 + 0.5 * Math.sin(p * Math.PI));
+      });
+      coldPulses.forEach((cp) => {
+        const p = (time * 0.55 + cp.idx * 0.33) % 1.0;
+        cp.m.visible = tasteActive > 0.05;
+        cp.m.position.set(0.11, 0.12 + p * 0.10, 0.04);
+        cp.m.scale.setScalar(0.45 + 0.2 * Math.sin(p * Math.PI));
+      });
+
+      // 4. Ice Cream Cone Position (cools Taste Channel 15.4..21.2s, then jabs Palate 21.8..25.5s!)
+      const jab = smooth(time, 21.8, 23.0) * (1 - smooth(time, 26.5, 28.4));
+      const coneInTaste = smooth(time, 15.4, 16.5) * (1 - smooth(time, 21.2, 22.0));
+      iceRes.group.visible = coneInTaste > 0.05 || jab > 0.05;
+      if (time < 21.8) {
+        iceRes.group.position.set(0.20, 0.80 - coneInTaste * 0.03, 0.58);
+        iceRes.group.rotation.set(0.42, -0.35, 0.65);
+      } else {
+        iceRes.group.position.set(0.14 - jab * 0.10, 0.54 + jab * 0.10, 0.64 - jab * 0.22);
+        iceRes.group.rotation.set(-0.45, 0.2, 0.35);
+      }
+
+      // 5. Brain Freeze Shockwave Pulse (22.8..28.6s) -> Wissenssnack Gold Synapses (28.8..36.6s)
+      const freezePhase = smooth(time, 22.8, 23.8) * (1 - smooth(time, 28.2, 29.3));
+      const goldPhase = smooth(time, 28.8, 30.2) * (1 - smooth(time, 34.8, 36.4));
+
+      nerveMat.emissiveIntensity = freezePhase * 1.4;
+      nerveTube.visible = time >= 22.4 && time <= 29.4;
+      nervePulse.visible = freezePhase > 0.05;
+      if (nervePulse.visible) {
+        const np = ((time - 22.8) * 1.45) % 1.0;
+        nervePulse.position.copy(nerveCurve.getPoint(np));
+      }
+      frostMist.updateBurst(time, 22.6, 26.5, [0.0, 0.64, 0.38], { spread: 0.20, rise: 0.14, gravity: 0.02, grow: 1.15 });
+
+      // Brain color/emissive transition: normal -> deep crimson Brain Freeze -> glowing Wissenssnack GOLD!
+      if (freezePhase > 0.02) {
+        const throb = 0.5 + 0.5 * Math.sin(time * 24);
+        brainMat.color.lerpColors(new THREE.Color(0xe69f9f), new THREE.Color(0xc81e1e), freezePhase * 0.85);
+        brainMat.emissive.setHex(0xdd0000);
+        brainMat.emissiveIntensity = freezePhase * (0.55 + 0.65 * throb);
+        brainRes.group.scale.setScalar(1.0 + freezePhase * 0.045 * throb);
+      } else if (goldPhase > 0.02) {
+        brainMat.color.lerpColors(new THREE.Color(0xe69f9f), new THREE.Color(0xffce00), goldPhase * 0.60);
+        brainMat.emissive.setHex(0xf59e0b);
+        brainMat.emissiveIntensity = goldPhase * 0.52;
+        brainRes.group.scale.setScalar(1.0 + goldPhase * 0.09);
+      } else {
+        brainMat.color.setHex(0xe69f9f);
+        brainMat.emissive.setHex(0x000000);
+        brainMat.emissiveIntensity = 0.0;
+        brainRes.group.scale.setScalar(1.0);
+      }
+
+      goldSparks.forEach((gs) => {
+        gs.m.visible = goldPhase > 0.05;
+        const pulse = 0.65 + 0.55 * Math.sin(time * 7 + gs.idx * 0.9);
+        gs.m.scale.setScalar(goldPhase * pulse);
+      });
+
+      accentLight.color.setHex(freezePhase > 0.25 ? 0x38bdf8 : 0xffce00);
+      accentLight.intensity = 0.5 + freezePhase * 0.6 + goldPhase * 0.8;
+    };
+  },
+});
+</script>
+</body>
+</html>

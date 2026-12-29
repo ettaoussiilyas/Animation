@@ -1,0 +1,19 @@
+{
+  "music": { "style": "doc", "bpm": 88, "energy": 0.65, "fade": 2.0 },
+  "sfx": [
+    { "t": 1.8, "file": "assets/sfx/spark_snap.wav", "gain": 0.44 },
+    { "t": 3.0, "file": "assets/sfx/weak_bang.wav", "gain": 0.48 },
+    { "t": 13.0, "file": "assets/sfx/heat_shimmer.wav", "gain": 0.28, "dur": 5.5 },
+    { "t": 20.4, "file": "assets/sfx/metallic_snap.wav", "gain": 0.50 },
+    { "t": 24.4, "synth": "whoosh", "gain": 0.40 },
+    { "t": 27.8, "file": "assets/sfx/seal_click.wav", "gain": 0.42 },
+    { "t": 38.8, "file": "assets/sfx/metallic_snap.wav", "gain": 0.48 },
+    { "t": 43.2, "file": "assets/sfx/spark_snap.wav", "gain": 0.60 },
+    { "t": 45.8, "file": "assets/sfx/spark_snap.wav", "gain": 0.56 },
+    { "t": 47.4, "file": "assets/sfx/seal_click.wav", "gain": 0.52 },
+    { "t": 50.4, "file": "assets/sfx/smooth_run.wav", "gain": 0.30, "dur": 4.5 },
+    { "t": 52.6, "synth": "ting", "gain": 0.52 },
+    { "t": 60.0, "synth": "whoosh", "gain": 0.38 },
+    { "t": 63.4, "synth": "ting", "gain": 0.56 }
+  ]
+}

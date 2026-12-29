@@ -1,0 +1,35 @@
+{
+  "skills": {
+    "rea-video": {
+      "commit": "601e82b76234690de3101fcf8d43d01956cea1e3",
+      "computedHash": "1ee82defa99c559090ca94fcc8517efeaad2e43370bc78a5a012a9c346556bad",
+      "installMode": "copy",
+      "skillPath": "skills/rea-video/SKILL.md",
+      "source": "JuneYaooo/rea-video",
+      "sourceType": "github"
+    },
+    "shot-director": {
+      "computedHash": "8143a9263279ce874ff568c611a8d1e44e5e037f709560d8026940a96230a86f",
+      "installMode": "copy",
+      "source": "../../AppData/Local/Temp/shot-director-ff9fcc57-e3a8-4ebf-a62d-17e34a869410",
+      "sourceType": "local"
+    },
+    "watch": {
+      "commit": "03ceb42f7fa2c4439aca01752118044baabffb8f",
+      "computedHash": "26c7f5055f38651b6da2649506ad34f3d98ade4b540e417acb74efbf3258bf72",
+      "installMode": "copy",
+      "skillPath": "skills/watch/SKILL.md",
+      "source": "bradautomates/claude-video",
+      "sourceType": "github"
+    },
+    "webapp-testing": {
+      "commit": "6e83444ffacecd38b93d1be8381967de84a427f6",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
+      "installMode": "copy",
+      "skillPath": "skills/webapp-testing/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
